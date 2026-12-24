@@ -1,0 +1,21 @@
+# CLAUDE.md
+
+ESP32-S3 firmware of the 7" pendant (ELECROW CrowPanel DIS08070H). See README.md first.
+
+## Commands (WSL, distro Ubuntu-CNC)
+- Build: `tools/build.sh` (PlatformIO in /opt/pio). Warnings in `src/` are errors.
+- Host tests: `test/host/run.sh` (needs ../PanelMCU).
+- Shared files: `../SmartPendant/tools/check_shared.sh`.
+
+## Rules
+- grblHAL firmware is never modified. This firmware sends nothing to the controller unless the
+  current phase says so; never send anything to a real controller from a tool.
+- Never flash a board and never run anything that moves a machine. Bench and machine steps go into
+  ../SmartPendant/docs/TEST_PLAN.md for the owner.
+- Nothing is safety-rated. Never let an invalid selector, stale frame or lost link produce motion.
+- Every pin number comes from the board schematic or datasheet, never from memory; mark unconfirmed ones.
+- `src/PanelLink/PanelProtocol.h`, `PanelLinkCore.*` are copies of SmartPendant files: edit
+  SmartPendant first, copy, run check_shared.sh.
+- Code style as in ../SmartPendant/CLAUDE.md: `// ***` banner before every function, `u` suffixes,
+  uint32_t statistics counters, `new(std::nothrow)`.
+- No Claude co-author line in commits. Push only when the owner asks.

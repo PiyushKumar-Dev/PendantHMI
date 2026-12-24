@@ -1,0 +1,7 @@
+# PlatformIO
+.pio/
+.pio-build.log
+# Host tests
+build/
+# IDE
+.vscode/
