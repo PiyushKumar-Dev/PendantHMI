@@ -11,8 +11,10 @@ phase by phase, as in the ESP32 spec document.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
 example (github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480, `example/V3.0/Arduino`), see
-`src/Board/Crowpanel7.*`. Build: espressif32 9.0.0 (Arduino core 4.0), LovyanGFX 1.3.2, LVGL 9.1.0 (the example itself uses core
-2.0.14 and LovyanGFX 1.2.21; the board values are the same). The GT911 touch is read by our own
+`src/Board/Crowpanel7.*`. Build: espressif32 9.0.0 (Arduino core 4.0), LVGL 9.1.0. The display runs
+on ESP-IDF's RGB driver (esp_lcd) with the example's pins and timing, a 10-line bounce buffer and a
+15 MHz pixel clock (Elecrow README value): with the example's LovyanGFX at 24 MHz the picture drifted
+and wrapped on the bench, the frame buffer in PSRAM being read too slowly. The GT911 touch is read by our own
 read-only code with the example's register reads and coordinate result; the example's TAMC_GT911
 library writes the touch configuration with an uninitialised checksum, so it is not used.
 

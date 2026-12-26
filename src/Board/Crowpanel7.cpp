@@ -21,14 +21,12 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <string.h>
-// Library and ESP-IDF headers are not held to our warning flags
-// (spi_ll.h shadows Arduino's `word`)
+// ESP-IDF headers are not held to our warning flags
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
-#include <LovyanGFX.hpp>
-#include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
-#include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
+#include <esp_lcd_panel_ops.h>
+#include <esp_lcd_panel_rgb.h>
 #pragma GCC diagnostic pop
 
 // *****************************************************************************
@@ -36,9 +34,22 @@
 // *****************************************************************************
 // Backlight: plain GPIO, high = on(example: #define TFT_BL 2)
 static constexpr uint8_t BACKLIGHT_PIN = 2u;
-// RGB pixel clock. The V3.0 example uses 24 MHz; Elecrow's older README
-// uses 15 MHz - the value to try if the picture drifts or flickers.
-static constexpr uint32_t PCLK_HZ = 24000000u;
+// RGB pixel clock. The V3.0 example uses 24 MHz, Elecrow's README 15 MHz.
+// At 24 MHz without a bounce buffer the picture drifted and wrapped(bench
+// 2026-12-26): the DMA reading the PSRAM frame buffer falls behind. 15 MHz
+// gives 31 frames/s with these porches.
+static constexpr uint32_t PCLK_HZ = 15000000u;
+// Bounce buffer: the driver copies the frame buffer into two internal RAM
+// buffers of this many pixels and the DMA reads those - Espressif's fix
+// for PSRAM bandwidth. 10 lines; the screen must be a whole multiple.
+static constexpr uint32_t BOUNCE_PX = (uint32_t)Crowpanel7::WIDTH * 10u;
+static_assert((((uint32_t)Crowpanel7::WIDTH * (uint32_t)Crowpanel7::HEIGHT) % BOUNCE_PX) == 0u, "bounce buffer must divide the frame");
+// RGB bus of the V3.0 example: B0-B4, G0-G5, R0-R4
+static constexpr int RGB_DATA_PINS[16] = {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45};
+static constexpr int RGB_DE_PIN = 41;
+static constexpr int RGB_VSYNC_PIN = 40;
+static constexpr int RGB_HSYNC_PIN = 39;
+static constexpr int RGB_PCLK_PIN = 0;
 // GT911 touch controller. Address 0x5D: the expander sequence holds INT low
 // while it releases reset. The example reads it with TAMC_GT911(ROTATION_
 // NORMAL: x = 800 - raw) and maps 800..0 to 0..799, so the screen point is
@@ -57,57 +68,9 @@ static constexpr uint8_t EXP_REG_POLARITY = 2u;
 static constexpr uint8_t EXP_REG_CONFIG = 3u;
 
 // *****************************************************************************
-// ***   Lgfx Class - RGB bus and panel, values of the V3.0 example   *********
-// *****************************************************************************
-class Lgfx : public lgfx::LGFX_Device
-{
-  public:
-    lgfx::Bus_RGB bus;
-    lgfx::Panel_RGB panel;
-
-    // *************************************************************************
-    // ***   Public: Lgfx   ****************************************************
-    // *************************************************************************
-    Lgfx(void)
-    {
-      auto bus_cfg = bus.config();
-      bus_cfg.panel = &panel;
-      // B0-B4, G0-G5, R0-R4
-      const int8_t data_pins[16] = {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45};
-      memcpy(bus_cfg.pin_data, data_pins, sizeof(data_pins));
-      bus_cfg.pin_henable = 41;
-      bus_cfg.pin_vsync = 40;
-      bus_cfg.pin_hsync = 39;
-      bus_cfg.pin_pclk = 0;
-      bus_cfg.freq_write = PCLK_HZ;
-      bus_cfg.hsync_polarity = 0;
-      bus_cfg.hsync_front_porch = 40;
-      bus_cfg.hsync_pulse_width = 48;
-      bus_cfg.hsync_back_porch = 40;
-      bus_cfg.vsync_polarity = 0;
-      bus_cfg.vsync_front_porch = 1;
-      bus_cfg.vsync_pulse_width = 31;
-      bus_cfg.vsync_back_porch = 13;
-      bus_cfg.pclk_active_neg = 1;
-      bus_cfg.de_idle_high = 0;
-      bus_cfg.pclk_idle_high = 0;
-      bus.config(bus_cfg);
-
-      auto panel_cfg = panel.config();
-      panel_cfg.memory_width = Crowpanel7::WIDTH;
-      panel_cfg.memory_height = Crowpanel7::HEIGHT;
-      panel_cfg.panel_width = Crowpanel7::WIDTH;
-      panel_cfg.panel_height = Crowpanel7::HEIGHT;
-      panel.config(panel_cfg);
-      panel.setBus(&bus);
-      setPanel(&panel);
-    }
-};
-
-// *****************************************************************************
 // ***   Variables   ***********************************************************
 // *****************************************************************************
-static Lgfx lcd;
+static esp_lcd_panel_handle_t panel = nullptr;
 // Touch state kept between reads that find no new data
 static bool touch_down = false;
 static int32_t touch_x = 0;
@@ -196,7 +159,49 @@ bool Crowpanel7::DisplayInit(void)
 {
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, LOW);
-  return lcd.begin();
+
+  esp_lcd_rgb_panel_config_t cfg;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.clk_src = LCD_CLK_SRC_DEFAULT;
+  cfg.timings.pclk_hz = PCLK_HZ;
+  cfg.timings.h_res = (uint32_t)WIDTH;
+  cfg.timings.v_res = (uint32_t)HEIGHT;
+  // Porches and pulses of the V3.0 example
+  cfg.timings.hsync_pulse_width = 48u;
+  cfg.timings.hsync_back_porch = 40u;
+  cfg.timings.hsync_front_porch = 40u;
+  cfg.timings.vsync_pulse_width = 31u;
+  cfg.timings.vsync_back_porch = 13u;
+  cfg.timings.vsync_front_porch = 1u;
+  // The example's hsync/vsync_polarity 0 is the idle level LovyanGFX writes
+  // to lcd_hsync/vsync_idle_pol: idle low. LovyanGFX writes pclk_idle_high
+  // (0) to the clock edge bit and ignores pclk_active_neg, so the picture
+  // that rendered on this board used edge 0: kept here.
+  cfg.timings.flags.hsync_idle_low = 1u;
+  cfg.timings.flags.vsync_idle_low = 1u;
+  cfg.timings.flags.de_idle_high = 0u;
+  cfg.timings.flags.pclk_active_neg = 0u;
+  cfg.timings.flags.pclk_idle_high = 0u;
+  cfg.data_width = 16u;
+  cfg.in_color_format = LCD_COLOR_FMT_RGB565;
+  cfg.out_color_format = LCD_COLOR_FMT_RGB565;
+  cfg.num_fbs = 1u;
+  cfg.bounce_buffer_size_px = BOUNCE_PX;
+  cfg.hsync_gpio_num = (gpio_num_t)RGB_HSYNC_PIN;
+  cfg.vsync_gpio_num = (gpio_num_t)RGB_VSYNC_PIN;
+  cfg.de_gpio_num = (gpio_num_t)RGB_DE_PIN;
+  cfg.pclk_gpio_num = (gpio_num_t)RGB_PCLK_PIN;
+  cfg.disp_gpio_num = GPIO_NUM_NC;
+  for(uint32_t i = 0u; i < 16u; i++)
+  {
+    cfg.data_gpio_nums[i] = (gpio_num_t)RGB_DATA_PINS[i];
+  }
+  cfg.flags.fb_in_psram = 1u;
+
+  bool ok = (esp_lcd_new_rgb_panel(&cfg, &panel) == ESP_OK);
+  ok = ok && (esp_lcd_panel_reset(panel) == ESP_OK);
+  ok = ok && (esp_lcd_panel_init(panel) == ESP_OK);
+  return ok;
 }
 
 // *****************************************************************************
@@ -204,8 +209,12 @@ bool Crowpanel7::DisplayInit(void)
 // *****************************************************************************
 void Crowpanel7::DisplayPush(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t* rgb565)
 {
-  // LVGL's RGB565 is the native little-endian 16 bit value: lgfx::rgb565_t
-  lcd.pushImage(x, y, w, h, reinterpret_cast<const lgfx::rgb565_t*>(rgb565));
+  // The driver copies into its frame buffer before it returns, so the
+  // caller's buffer is free again. End coordinates are exclusive.
+  if(panel != nullptr)
+  {
+    (void)esp_lcd_panel_draw_bitmap(panel, (int)x, (int)y, (int)(x + w), (int)(y + h), rgb565);
+  }
 }
 
 // *****************************************************************************
