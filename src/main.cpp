@@ -1,8 +1,8 @@
 //******************************************************************************
 //  @file main.cpp
 //
-//  @details PendantHMI bring-up: reads the operator panel over I2C and prints
-//           its state on the USB serial port
+//  @details PendantHMI bring-up: reads the operator panel over I2C and shows
+//           its state on the display and on the USB serial port
 //
 //  @section LICENSE
 //
@@ -11,12 +11,16 @@
 //******************************************************************************
 //
 //  Bench firmware for the panel link(SmartPendant docs/TEST_PLAN.md section
-//  8). It does not talk to the grblHAL controller and starts nothing: it only
-//  reads the panel and prints what it got.
+//  8) and the display bring-up. It does not talk to the grblHAL controller
+//  and starts nothing: it only reads the panel and the touch screen and shows
+//  what it got.
 //
+//  Display: a bench screen(Ui/PanelScreen) with the link state, buttons,
+//   selectors, handwheel and counters; a dot follows the finger.
 //  Serial monitor: 115200 baud on the USB-C port. Once a second one line:
 //   link state, frames, buttons B11..B0, selector positions, handwheel count,
-//   flags and error counters. Send 's' to scan the I2C bus again.
+//   flags, error counters and the touch point. Send 's' to scan the I2C bus
+//   again.
 //
 //******************************************************************************
 
@@ -25,29 +29,118 @@
 // *****************************************************************************
 #include <Arduino.h>
 #include <Wire.h>
+#include <new>
+#include <lvgl.h>
+#include "Board/Crowpanel7.h"
 #include "PanelLink/PanelI2cReader.h"
+#include "Ui/PanelScreen.h"
 
 // *****************************************************************************
-// ***   Board   ***************************************************************
+// ***   Settings   ************************************************************
 // *****************************************************************************
-// CrowPanel 7.0" (DIS08070H): I2C header and GT911 touch share IO19/IO20
-// (Elecrow wiki; SmartPendant docs/PINMAP.md section 4). CONFIRM on the
-// schematic of the board revision.
-static constexpr int I2C_SDA_PIN = 19;
-static constexpr int I2C_SCL_PIN = 20;
+static constexpr int I2C_SDA_PIN = Crowpanel7::I2C_SDA_PIN;
+static constexpr int I2C_SCL_PIN = Crowpanel7::I2C_SCL_PIN;
 // 400 kHz: a 41 byte panel read takes about 1 ms
 static constexpr uint32_t I2C_HZ = 400000u;
 // A read that takes longer failed(the panel resets its side after 50 ms)
 static constexpr uint16_t I2C_TIMEOUT_MS = 20u;
 // Status line period
 static constexpr uint32_t PRINT_MS = 1000u;
+// Screen update period
+static constexpr uint32_t SCREEN_MS = 100u;
+// LVGL draws into this many lines at a time(internal RAM), then copies them
+// into the frame buffer in PSRAM
+static constexpr uint32_t DRAW_LINES = 40u;
+static constexpr uint32_t DRAW_BUF_SIZE = (uint32_t)Crowpanel7::WIDTH * DRAW_LINES * 2u;
 
 // *****************************************************************************
 // ***   Variables   ***********************************************************
 // *****************************************************************************
 static PanelLinkCore panel_link;
 static PanelI2cReader panel_reader;
+static PanelScreen screen;
 static uint32_t print_ms = 0u;
+static uint32_t screen_ms = 0u;
+// The display started: LVGL runs
+static bool display_ok = false;
+// Last touch point, read by LVGL's input timer
+static bool touch_down = false;
+static int32_t touch_x = 0;
+static int32_t touch_y = 0;
+static uint32_t touch_count = 0u;
+
+// *****************************************************************************
+// ***   Private: TickMs - LVGL time base   ************************************
+// *****************************************************************************
+static uint32_t TickMs(void)
+{
+  return (uint32_t)millis();
+}
+
+// *****************************************************************************
+// ***   Private: Flush - LVGL rendered an area   ******************************
+// *****************************************************************************
+static void Flush(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map)
+{
+  Crowpanel7::DisplayPush(area->x1, area->y1, lv_area_get_width(area), lv_area_get_height(area), px_map);
+  lv_display_flush_ready(disp);
+}
+
+// *****************************************************************************
+// ***   Private: ReadTouch - LVGL pointer input   *****************************
+// *****************************************************************************
+static void ReadTouch(lv_indev_t* indev, lv_indev_data_t* data)
+{
+  (void)indev;
+  int32_t x = 0;
+  int32_t y = 0;
+  bool down = Crowpanel7::TouchRead(&x, &y);
+  if(down)
+  {
+    if(!touch_down) touch_count++;
+    touch_x = x;
+    touch_y = y;
+  }
+  touch_down = down;
+  data->point.x = touch_x;
+  data->point.y = touch_y;
+  data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+// *****************************************************************************
+// ***   Private: StartDisplay - panel, touch, LVGL, first frame   ***********
+// *****************************************************************************
+static bool StartDisplay(void)
+{
+  if(!Crowpanel7::DisplayInit())
+  {
+    Serial.println("Display: start FAILED (frame buffer: is PSRAM enabled?)");
+    return false;
+  }
+  uint8_t* draw_buf = new(std::nothrow) uint8_t[DRAW_BUF_SIZE];
+  if(draw_buf == nullptr)
+  {
+    Serial.println("Display: no RAM for the draw buffer");
+    return false;
+  }
+  lv_init();
+  lv_tick_set_cb(TickMs);
+  Crowpanel7::TouchInit();
+  lv_display_t* disp = lv_display_create(Crowpanel7::WIDTH, Crowpanel7::HEIGHT);
+  lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+  lv_display_set_flush_cb(disp, Flush);
+  lv_display_set_buffers(disp, draw_buf, nullptr, DRAW_BUF_SIZE, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_indev_t* indev = lv_indev_create();
+  lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(indev, ReadTouch);
+  screen.Create();
+  screen.Update(panel_link.Get(), panel_reader.GetStats());
+  // Draw the first frame before the backlight comes on: no garbage flash
+  lv_refr_now(disp);
+  Crowpanel7::BacklightOn();
+  Serial.println("Display: on");
+  return true;
+}
 
 // *****************************************************************************
 // ***   Private: ReadPanel - one block from the panel, bytes read   *********
@@ -91,6 +184,7 @@ static void ScanBus(void)
       const char* what = "";
       if(addr == PANEL_I2C_ADDRESS) what = "  <- operator panel";
       else if((addr == 0x5Du) || (addr == 0x14u)) what = "  <- GT911 touch?";
+      else if(addr == Crowpanel7::EXPANDER_ADDRESS) what = "  <- PCA9557 board expander";
       else
       {
         ; // Do nothing - MISRA rule
@@ -123,14 +217,15 @@ static void PrintState(void)
     if(s.latest.sel[i] == PANEL_SEL_INVALID) snprintf(sel[i], sizeof(sel[i]), "--");
     else snprintf(sel[i], sizeof(sel[i]), "%u", (unsigned)s.latest.sel[i]);
   }
-  char line[200];
+  char line[240];
   snprintf(line, sizeof(line),
            "%-10s frames %lu | btn B11..B0 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
-           " | lost %lu crc %lu rd_err %lu",
+           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld",
            PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, sel[PANEL_SEL_AXIS],
            sel[PANEL_SEL_MODE], sel[PANEL_SEL_FEED], sel[PANEL_SEL_RAPID_STEP], sel[PANEL_SEL_SPINDLE],
            (long)s.latest.mpg_count, (unsigned)s.latest.flags, (unsigned long)s.link_losses,
-           (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors);
+           (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors, (unsigned long)touch_count,
+           (long)touch_x, (long)touch_y);
   Serial.println(line);
 }
 
@@ -142,12 +237,16 @@ void setup(void)
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("PendantHMI panel link bring-up (reads only, sends nothing to the controller)");
+  Serial.println("PendantHMI panel link + display bring-up (reads only, sends nothing to the controller)");
+  Serial.printf("PSRAM: %s, %u bytes\n", psramFound() ? "found" : "NOT FOUND", (unsigned)ESP.getPsramSize());
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);
   Wire.setTimeOut(I2C_TIMEOUT_MS);
+  // Before the scan: the expander releases the touch controller from reset
+  Serial.println(Crowpanel7::ExpanderInit() ? "PCA9557: start sequence done" : "PCA9557: does not answer");
   ScanBus();
   panel_link.Init();
   panel_reader.Init(&panel_link);
+  display_ok = StartDisplay();
 }
 
 // *****************************************************************************
@@ -157,6 +256,16 @@ void loop(void)
 {
   uint32_t now = millis();
   panel_reader.Poll(now, ReadPanel, nullptr);
+  if(display_ok)
+  {
+    if((uint32_t)(now - screen_ms) >= SCREEN_MS)
+    {
+      screen_ms = now;
+      screen.Update(panel_link.Get(), panel_reader.GetStats());
+      screen.ShowTouch(touch_down, touch_x, touch_y);
+    }
+    (void)lv_timer_handler();
+  }
   if((uint32_t)(now - print_ms) >= PRINT_MS)
   {
     print_ms = now;
