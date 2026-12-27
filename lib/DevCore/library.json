@@ -1,0 +1,7 @@
+{
+  "name": "DevCore",
+  "description": "ESP32 port of SmartPendant's DevCore framework: AppTask, FreeRTOS wrapper, Result, IUart, Decimal32, Crc32",
+  "build": {
+    "flags": ["-Wall", "-Wno-deprecated-copy"]
+  }
+}

@@ -14,8 +14,11 @@ ESP32-S3 firmware of the 7" pendant (ELECROW CrowPanel DIS08070H). See README.md
   ../SmartPendant/docs/TEST_PLAN.md for the owner.
 - Nothing is safety-rated. Never let an invalid selector, stale frame or lost link produce motion.
 - Every pin number comes from the board schematic or datasheet, never from memory; mark unconfirmed ones.
-- `src/PanelLink/PanelProtocol.h`, `PanelLinkCore.*` are copies of SmartPendant files: edit
-  SmartPendant first, copy, run check_shared.sh.
+- `lib/PendantLogic/*` and the DevCore files named in README "Code layout" are byte-for-byte copies of
+  SmartPendant files: edit SmartPendant first, run its host tests, copy, run check_shared.sh. ESP32
+  differences go in `lib/DevCore` (DevCfg*.h, Platform.*, Eeprom24.*, FreeRtosWrapper) or `src/Port`.
+- Stack sizes of AppTask tasks are in bytes (ESP-IDF), not words.
+- The grblHAL UART pins are not decided (README open item): leave `MachineLink::GRBL_*_PIN` at -1.
 - Code style as in ../SmartPendant/CLAUDE.md: `// ***` banner before every function, `u` suffixes,
   uint32_t statistics counters, `new(std::nothrow)`.
 - No Claude co-author line in commits. Push only when the owner asks.

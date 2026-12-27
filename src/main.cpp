@@ -33,6 +33,7 @@
 #include <lvgl.h>
 #include "Board/Crowpanel7.h"
 #include "PanelLink/PanelI2cReader.h"
+#include "Port/MachineLink.h"
 #include "Ui/PanelScreen.h"
 
 // *****************************************************************************
@@ -246,6 +247,9 @@ void setup(void)
   ScanBus();
   panel_link.Init();
   panel_reader.Init(&panel_link);
+  // Settings and the GrblComm task(no grblHAL UART pins yet: it sends nothing)
+  MachineLink::Start();
+  Serial.printf("%s, %s\n", MachineLink::GetNvmText(), MachineLink::GetGrblText());
   display_ok = StartDisplay();
 }
 

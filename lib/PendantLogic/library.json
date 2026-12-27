@@ -1,0 +1,7 @@
+{
+  "name": "PendantLogic",
+  "description": "SmartPendant logic shared byte for byte with SmartPendant/Application (checked by SmartPendant/tools/check_shared.sh): GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl",
+  "build": {
+    "flags": ["-Wall", "-Wno-deprecated-copy"]
+  }
+}
