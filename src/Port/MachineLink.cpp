@@ -31,6 +31,9 @@ static Result nvm_read = Result::ERR_CANNOT_EXECUTE;
 static bool started = false;
 // Written by the loop task once, read by the PanelTask
 static std::atomic<bool> grbl_started(false);
+// Transport and baud rate StartGrbl() used
+static bool framed_in_use = false;
+static uint32_t baud_in_use = 0u;
 
 // *****************************************************************************
 // ***   Public: Start   *******************************************************
@@ -64,6 +67,8 @@ void MachineLink::StartGrbl(void)
     framed_uart.SetAttempts((uint32_t)nvm.GetValue(NVM::FRAME_ATTEMPTS));
     framed_uart.SetAckTimeoutFloor((uint32_t)nvm.GetValue(NVM::ACK_MIN_MS));
     bool framed = (nvm.GetValue(NVM::TRANSPORT) == NVM::TRANSPORT_FRAMED);
+    framed_in_use = framed;
+    baud_in_use = (uint32_t)nvm.GetValue(NVM::BAUD_RATE);
     (void)GrblComm::GetInstance().InitTask(framed ? (IUart&)framed_uart : (IUart&)uart);
     // After InitTask(): PanelMachine may call GrblComm from now on
     grbl_started.store(true);
@@ -90,6 +95,35 @@ bool MachineLink::SetFramed(bool framed)
     ok = (NVM::GetInstance().SetValue(NVM::TRANSPORT, value) == Result::RESULT_OK);
   }
   return ok;
+}
+
+// *****************************************************************************
+// ***   Public: IsFramedInUse   ***********************************************
+// *****************************************************************************
+bool MachineLink::IsFramedInUse(void)
+{
+  return framed_in_use;
+}
+
+// *****************************************************************************
+// ***   Public: GetBaudInUse   ************************************************
+// *****************************************************************************
+uint32_t MachineLink::GetBaudInUse(void)
+{
+  return baud_in_use;
+}
+
+// *****************************************************************************
+// ***   Public: ApplyFrameSettings   ******************************************
+// *****************************************************************************
+void MachineLink::ApplyFrameSettings(void)
+{
+  if(started)
+  {
+    NVM& nvm = NVM::GetInstance();
+    framed_uart.SetAttempts((uint32_t)nvm.GetValue(NVM::FRAME_ATTEMPTS));
+    framed_uart.SetAckTimeoutFloor((uint32_t)nvm.GetValue(NVM::ACK_MIN_MS));
+  }
 }
 
 // *****************************************************************************

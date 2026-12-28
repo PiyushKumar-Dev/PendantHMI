@@ -16,10 +16,11 @@
 //  (PanelCtrl). Nothing goes to the grblHAL controller until the owner sends
 //  'g': the panel inputs do nothing before that.
 //
-//  Display, two screens(a button in the header switches):
+//  Display, three screens(buttons in the header switch):
 //   Machine(Ui/MachineScreen, shown at start): positions, controller and
 //    panel state, touch buttons for the panel functions(Port/TouchInput.h).
 //    The touch state goes to the PanelTask every loop.
+//   Settings(Ui/SettingsScreen): grblHAL link and operator panel settings.
 //   Panel test(Ui/PanelScreen): the link state, buttons, selectors,
 //    handwheel and counters; a dot follows the finger.
 //  Serial monitor: 115200 baud on the USB-C port. Once a second one line:
@@ -46,6 +47,7 @@
 #include "Port/PanelTask.h"
 #include "Ui/PanelScreen.h"
 #include "Ui/MachineScreen.h"
+#include "Ui/SettingsScreen.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -70,6 +72,7 @@ static constexpr uint32_t DRAW_BUF_SIZE = (uint32_t)Crowpanel7::WIDTH * DRAW_LIN
 // *****************************************************************************
 static PanelScreen screen;
 static MachineScreen machine;
+static SettingsScreen settings;
 // Copies of the PanelTask state, made by the loop task
 static PanelLinkCore::Snapshot panel_state = {};
 static PanelI2cReader::Stats panel_stats = {};
@@ -187,14 +190,23 @@ static bool StartDisplay(void)
   screen.Update(panel_state, panel_stats);
   lv_obj_t* panel_scr = lv_screen_active();
   machine.Create();
+  settings.Create();
   AddSwitch(panel_scr, 380, 8, 140, 56, "MACHINE", machine.GetScreen());
-  AddSwitch(machine.GetScreen(), 556, 6, 228, 48, "PANEL TEST", panel_scr);
+  AddSwitch(machine.GetScreen(), 552, 6, 110, 48, "SETUP", settings.GetScreen());
+  AddSwitch(machine.GetScreen(), 674, 6, 110, 48, "TEST", panel_scr);
+  AddSwitch(settings.GetScreen(), 644, 6, 140, 48, "MACHINE", machine.GetScreen());
   UpdateMachine();
   lv_screen_load(machine.GetScreen());
   // Draw the first frame before the backlight comes on: no garbage flash
   lv_refr_now(disp);
   Crowpanel7::BacklightOn();
   Serial.println("Display: on");
+  // Margin of LVGL's heap with every screen built
+  lv_mem_monitor_t mon;
+  lv_mem_monitor(&mon);
+  Serial.printf("LVGL memory: %u of %u bytes used (%u%%), biggest free %u\n",
+                (unsigned)(mon.total_size - mon.free_size), (unsigned)mon.total_size, (unsigned)mon.used_pct,
+                (unsigned)mon.free_biggest_size);
   return true;
 }
 
@@ -342,6 +354,7 @@ void loop(void)
       screen.Update(panel_state, panel_stats);
       screen.ShowTouch(touch_down, touch_x, touch_y);
       UpdateMachine();
+      if(lv_screen_active() == settings.GetScreen()) settings.Update();
     }
     (void)lv_timer_handler();
     // Held touch buttons after LVGL read the touch: to the panel task, every

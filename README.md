@@ -54,7 +54,8 @@ In WSL: `tools/build.sh` (PlatformIO in `/opt/pio`).
 
 ## What the display shows
 
-Two screens; the button at the top right switches between them.
+Three screens; the buttons at the top right switch between them (Machine: SETUP, TEST; the others:
+MACHINE).
 
 **Machine** (shown at start):
 - header: controller state (grey `OFF` until `g`, green Idle, blue Run/Jog/Home, orange
@@ -83,13 +84,22 @@ Two screens; the button at the top right switches between them.
   - If the screen task doesn't report the touch for 150 ms, held buttons count as released (the
     jog stops; holding on doesn't restart it, press again).
 
+**Settings** (SETUP): the settings of the 3.5" pendant's General tab that the ESP32 uses, same names
+and limits. Tap a row: MPG request, baud rate, transport, Operator panel and Panel takes control go
+to the next value; the others open a number keyboard (a value out of range is refused, the limits
+are shown). Baud rate and transport apply when the link starts (`(reboot)` while the stored value
+differs from the running one); frame attempts and the ack timeout apply at once; the panel settings
+within a second. Each change is one flash write. Use **Transport: Framed** for the controller's
+framed plugin (the same as `f` in the serial monitor).
+
 **Panel test**: a bench screen, not the operator UI: link state box (green OK, orange input fault, red lost, grey no
 panel), the 12 buttons (green = active, B0 E-stop red = active), the five selector positions (`--` =
 invalid), the handwheel count and the link counters. Touch anywhere: a blue dot follows the finger and
 the coordinates are shown. While the link is down no input is shown as active.
 
 If the screen stays dark, the serial monitor still works: it prints `Display: on` or the reason the
-display did not start.
+display did not start. After `Display: on` it prints `LVGL memory: ... used`; above about 85 % the
+screens need a bigger `LV_MEM_SIZE` (`include/lv_conf.h`, 128 kB).
 
 ## What the serial monitor shows
 

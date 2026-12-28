@@ -83,6 +83,23 @@ class MachineLink
     static const char* GetTransportText(void);
 
     // *************************************************************************
+    // ***   Public: IsFramedInUse - the link runs framed   *******************
+    // *************************************************************************
+    // Valid once IsGrblStarted(). Baud rate and transport change at a reboot.
+    static bool IsFramedInUse(void);
+
+    // *************************************************************************
+    // ***   Public: GetBaudInUse - baud rate of the running link   ***********
+    // *************************************************************************
+    static uint32_t GetBaudInUse(void);
+
+    // *************************************************************************
+    // ***   Public: ApplyFrameSettings - NVM attempts, ack floor, now   ******
+    // *************************************************************************
+    // As SmartPendant's Settings screen: they apply without a reboot.
+    static void ApplyFrameSettings(void);
+
+    // *************************************************************************
     // ***   Public: GetNvmText - result of reading the settings   ***********
     // *************************************************************************
     static const char* GetNvmText(void);

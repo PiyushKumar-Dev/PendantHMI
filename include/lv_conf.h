@@ -20,8 +20,9 @@
 // RGB565, the format of the 16 bit RGB panel
 #define LV_COLOR_DEPTH 16
 
-// LVGL's own heap for widgets and styles
-#define LV_MEM_SIZE (64 * 1024U)
+// LVGL's own heap for widgets and styles. 128 kB(Elecrow's example: 64 kB):
+// three screens and a keyboard; main.cpp prints the use at start.
+#define LV_MEM_SIZE (128 * 1024U)
 
 // Screen refresh and input read period, ms
 #define LV_DEF_REFR_PERIOD 33
