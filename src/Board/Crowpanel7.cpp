@@ -21,6 +21,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <string.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 // ESP-IDF headers are not held to our warning flags
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
@@ -75,6 +77,32 @@ static esp_lcd_panel_handle_t panel = nullptr;
 static bool touch_down = false;
 static int32_t touch_x = 0;
 static int32_t touch_y = 0;
+// I2C bus lock(BusLock()), created by the first call
+static StaticSemaphore_t bus_lock_buf;
+static SemaphoreHandle_t bus_lock = nullptr;
+
+// *****************************************************************************
+// ***   Public: BusLock   *****************************************************
+// *****************************************************************************
+void Crowpanel7::BusLock(void)
+{
+  if(bus_lock == nullptr)
+  {
+    bus_lock = xSemaphoreCreateMutexStatic(&bus_lock_buf);
+  }
+  (void)xSemaphoreTake(bus_lock, portMAX_DELAY);
+}
+
+// *****************************************************************************
+// ***   Public: BusUnlock   ***************************************************
+// *****************************************************************************
+void Crowpanel7::BusUnlock(void)
+{
+  if(bus_lock != nullptr)
+  {
+    (void)xSemaphoreGive(bus_lock);
+  }
+}
 
 // *****************************************************************************
 // ***   Private: TouchReadRegs - read GT911 registers, true on success   *****
@@ -82,6 +110,7 @@ static int32_t touch_y = 0;
 static bool TouchReadRegs(uint16_t reg, uint8_t* buf, uint32_t len)
 {
   bool ok = false;
+  Crowpanel7::BusLock();
   Wire.beginTransmission(TOUCH_ADDRESS);
   (void)Wire.write((uint8_t)(reg >> 8));
   (void)Wire.write((uint8_t)(reg & 0xFFu));
@@ -101,6 +130,7 @@ static bool TouchReadRegs(uint16_t reg, uint8_t* buf, uint32_t len)
       (void)Wire.read();
     }
   }
+  Crowpanel7::BusUnlock();
   return ok;
 }
 
@@ -109,11 +139,13 @@ static bool TouchReadRegs(uint16_t reg, uint8_t* buf, uint32_t len)
 // *****************************************************************************
 static void TouchClearStatus(void)
 {
+  Crowpanel7::BusLock();
   Wire.beginTransmission(TOUCH_ADDRESS);
   (void)Wire.write((uint8_t)(TOUCH_REG_STATUS >> 8));
   (void)Wire.write((uint8_t)(TOUCH_REG_STATUS & 0xFFu));
   (void)Wire.write((uint8_t)0u);
   (void)Wire.endTransmission(true);
+  Crowpanel7::BusUnlock();
 }
 
 // *****************************************************************************
@@ -121,10 +153,13 @@ static void TouchClearStatus(void)
 // *****************************************************************************
 static bool ExpanderWrite(uint8_t reg, uint8_t value)
 {
+  Crowpanel7::BusLock();
   Wire.beginTransmission(Crowpanel7::EXPANDER_ADDRESS);
   (void)Wire.write(reg);
   (void)Wire.write(value);
-  return (Wire.endTransmission(true) == 0u);
+  bool ok = (Wire.endTransmission(true) == 0u);
+  Crowpanel7::BusUnlock();
+  return ok;
 }
 
 // *****************************************************************************

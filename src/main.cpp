@@ -1,8 +1,9 @@
 //******************************************************************************
 //  @file main.cpp
 //
-//  @details PendantHMI bring-up: reads the operator panel over I2C and shows
-//           its state on the display and on the USB serial port
+//  @details PendantHMI bring-up: the operator panel over I2C, its logic, the
+//           grblHAL link on request, and the state on the display and on the
+//           USB serial port
 //
 //  @section LICENSE
 //
@@ -10,17 +11,22 @@
 //
 //******************************************************************************
 //
-//  Bench firmware for the panel link(SmartPendant docs/TEST_PLAN.md section
-//  8) and the display bring-up. It does not talk to the grblHAL controller
-//  and starts nothing: it only reads the panel and the touch screen and shows
-//  what it got.
+//  Bench firmware(SmartPendant docs/TEST_PLAN.md section 8). The PanelTask
+//  (core 0) reads the panel every 5 ms and runs SmartPendant's panel logic
+//  (PanelCtrl). Nothing goes to the grblHAL controller until the owner sends
+//  'g': the panel inputs do nothing before that.
 //
 //  Display: a bench screen(Ui/PanelScreen) with the link state, buttons,
 //   selectors, handwheel and counters; a dot follows the finger.
 //  Serial monitor: 115200 baud on the USB-C port. Once a second one line:
 //   link state, frames, buttons B11..B0, selector positions, handwheel count,
-//   flags, error counters and the touch point. Send 's' to scan the I2C bus
-//   again.
+//   flags, error counters, the touch point, the grblHAL state and the panel
+//   message. Commands(one letter):
+//    s  scan the I2C bus again
+//    g  start the grblHAL link(UART1, Option B pins). Once per boot.
+//    f  store transport framed(the controller's framed plugin)
+//    p  store transport plain
+//   f and p apply at the next 'g'; once the link runs, after a reboot.
 //
 //******************************************************************************
 
@@ -32,8 +38,8 @@
 #include <new>
 #include <lvgl.h>
 #include "Board/Crowpanel7.h"
-#include "PanelLink/PanelI2cReader.h"
 #include "Port/MachineLink.h"
+#include "Port/PanelTask.h"
 #include "Ui/PanelScreen.h"
 
 // *****************************************************************************
@@ -57,9 +63,10 @@ static constexpr uint32_t DRAW_BUF_SIZE = (uint32_t)Crowpanel7::WIDTH * DRAW_LIN
 // *****************************************************************************
 // ***   Variables   ***********************************************************
 // *****************************************************************************
-static PanelLinkCore panel_link;
-static PanelI2cReader panel_reader;
 static PanelScreen screen;
+// Copies of the PanelTask state, made by the loop task
+static PanelLinkCore::Snapshot panel_state = {};
+static PanelI2cReader::Stats panel_stats = {};
 static uint32_t print_ms = 0u;
 static uint32_t screen_ms = 0u;
 // The display started: LVGL runs
@@ -135,38 +142,12 @@ static bool StartDisplay(void)
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, ReadTouch);
   screen.Create();
-  screen.Update(panel_link.Get(), panel_reader.GetStats());
+  screen.Update(panel_state, panel_stats);
   // Draw the first frame before the backlight comes on: no garbage flash
   lv_refr_now(disp);
   Crowpanel7::BacklightOn();
   Serial.println("Display: on");
   return true;
-}
-
-// *****************************************************************************
-// ***   Private: ReadPanel - one block from the panel, bytes read   *********
-// *****************************************************************************
-static uint32_t ReadPanel(void* ctx, uint8_t* buf, uint32_t len)
-{
-  (void)ctx;
-  uint32_t got = 0u;
-  size_t n = Wire.requestFrom((uint16_t)PANEL_I2C_ADDRESS, (size_t)len, true);
-  if(n == len)
-  {
-    for(uint32_t i = 0u; i < len; i++)
-    {
-      buf[i] = (uint8_t)Wire.read();
-    }
-    got = len;
-  }
-  else
-  {
-    while(Wire.available() > 0)
-    {
-      (void)Wire.read();
-    }
-  }
-  return got;
 }
 
 // *****************************************************************************
@@ -178,8 +159,11 @@ static void ScanBus(void)
   uint32_t found = 0u;
   for(uint8_t addr = 1u; addr < 127u; addr++)
   {
+    Crowpanel7::BusLock();
     Wire.beginTransmission(addr);
-    if(Wire.endTransmission(true) == 0u)
+    bool acked = (Wire.endTransmission(true) == 0u);
+    Crowpanel7::BusUnlock();
+    if(acked)
     {
       char line[48];
       const char* what = "";
@@ -203,8 +187,10 @@ static void ScanBus(void)
 // *****************************************************************************
 static void PrintState(void)
 {
-  const PanelLinkCore::Snapshot& s = panel_link.Get();
-  const PanelI2cReader::Stats& r = panel_reader.GetStats();
+  const PanelLinkCore::Snapshot& s = panel_state;
+  const PanelI2cReader::Stats& r = panel_stats;
+  char msg[PanelCtrl::MSG_LEN + 1u];
+  PanelTask::GetInstance().GetMessage(msg, sizeof(msg));
   char btn[PANEL_BTN_COUNT + 1u];
   for(uint32_t i = 0u; i < PANEL_BTN_COUNT; i++)
   {
@@ -218,16 +204,50 @@ static void PrintState(void)
     if(s.latest.sel[i] == PANEL_SEL_INVALID) snprintf(sel[i], sizeof(sel[i]), "--");
     else snprintf(sel[i], sizeof(sel[i]), "%u", (unsigned)s.latest.sel[i]);
   }
-  char line[240];
+  char line[320];
   snprintf(line, sizeof(line),
            "%-10s frames %lu | btn B11..B0 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
-           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld",
+           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s",
            PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, sel[PANEL_SEL_AXIS],
            sel[PANEL_SEL_MODE], sel[PANEL_SEL_FEED], sel[PANEL_SEL_RAPID_STEP], sel[PANEL_SEL_SPINDLE],
            (long)s.latest.mpg_count, (unsigned)s.latest.flags, (unsigned long)s.link_losses,
            (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors, (unsigned long)touch_count,
-           (long)touch_x, (long)touch_y);
+           (long)touch_x, (long)touch_y, MachineLink::GetGrblText(), (msg[0] != '\0') ? msg : "-");
   Serial.println(line);
+}
+
+// *****************************************************************************
+// ***   Private: HandleCommand - one letter from the serial monitor   ********
+// *****************************************************************************
+static void HandleCommand(int c)
+{
+  if(c == 's')
+  {
+    ScanBus();
+  }
+  else if(c == 'g')
+  {
+    if(MachineLink::IsGrblStarted())
+    {
+      Serial.println("grbl: link already running");
+    }
+    else
+    {
+      Serial.printf("grbl: starting the link, UART1 TX IO%d RX IO%d, %s\n", MachineLink::GRBL_TX_PIN,
+                    MachineLink::GRBL_RX_PIN, MachineLink::GetTransportText());
+      MachineLink::StartGrbl();
+    }
+  }
+  else if((c == 'f') || (c == 'p'))
+  {
+    bool ok = MachineLink::SetFramed(c == 'f');
+    Serial.printf("%s%s%s\n", ok ? "stored " : "store FAILED, ", MachineLink::GetTransportText(),
+                  MachineLink::IsGrblStarted() ? " (applies after a reboot)" : "");
+  }
+  else
+  {
+    ; // Do nothing - MISRA rule
+  }
 }
 
 // *****************************************************************************
@@ -238,18 +258,23 @@ void setup(void)
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("PendantHMI panel link + display bring-up (reads only, sends nothing to the controller)");
+  Serial.println("PendantHMI bench firmware: panel, panel logic, grblHAL link off until 'g'");
   Serial.printf("PSRAM: %s, %u bytes\n", psramFound() ? "found" : "NOT FOUND", (unsigned)ESP.getPsramSize());
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_HZ);
   Wire.setTimeOut(I2C_TIMEOUT_MS);
   // Before the scan: the expander releases the touch controller from reset
   Serial.println(Crowpanel7::ExpanderInit() ? "PCA9557: start sequence done" : "PCA9557: does not answer");
   ScanBus();
-  panel_link.Init();
-  panel_reader.Init(&panel_link);
-  // Settings and the GrblComm task(no grblHAL UART pins yet: it sends nothing)
+  // Settings, then the panel task that uses them. The grblHAL link waits
+  // for 'g'.
   MachineLink::Start();
-  Serial.printf("%s, %s\n", MachineLink::GetNvmText(), MachineLink::GetGrblText());
+  Serial.printf("%s, %s, %s\n", MachineLink::GetNvmText(), MachineLink::GetTransportText(),
+                MachineLink::GetGrblText());
+  if(PanelTask::GetInstance().InitTask() != Result::RESULT_OK)
+  {
+    Serial.println("PanelTask: start FAILED");
+  }
+  PanelTask::GetInstance().GetState(panel_state, panel_stats);
   display_ok = StartDisplay();
 }
 
@@ -259,13 +284,13 @@ void setup(void)
 void loop(void)
 {
   uint32_t now = millis();
-  panel_reader.Poll(now, ReadPanel, nullptr);
   if(display_ok)
   {
     if((uint32_t)(now - screen_ms) >= SCREEN_MS)
     {
       screen_ms = now;
-      screen.Update(panel_link.Get(), panel_reader.GetStats());
+      PanelTask::GetInstance().GetState(panel_state, panel_stats);
+      screen.Update(panel_state, panel_stats);
       screen.ShowTouch(touch_down, touch_x, touch_y);
     }
     (void)lv_timer_handler();
@@ -273,11 +298,12 @@ void loop(void)
   if((uint32_t)(now - print_ms) >= PRINT_MS)
   {
     print_ms = now;
+    PanelTask::GetInstance().GetState(panel_state, panel_stats);
     PrintState();
   }
   if(Serial.available() > 0)
   {
-    if(Serial.read() == 's') ScanBus();
+    HandleCommand(Serial.read());
   }
   delay(1);
 }

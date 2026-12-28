@@ -18,7 +18,9 @@ ESP32-S3 firmware of the 7" pendant (ELECROW CrowPanel DIS08070H). See README.md
   SmartPendant files: edit SmartPendant first, run its host tests, copy, run check_shared.sh. ESP32
   differences go in `lib/DevCore` (DevCfg*.h, Platform.*, Eeprom24.*, FreeRtosWrapper) or `src/Port`.
 - Stack sizes of AppTask tasks are in bytes (ESP-IDF), not words.
-- The grblHAL UART pins are not decided (README open item): leave `MachineLink::GRBL_*_PIN` at -1.
+- grblHAL UART: Option B (README), IO18 TX / IO38 RX. The link starts only on the owner's `g`
+  command (`MachineLink::StartGrbl()`): never start it from boot code or a timer, and never let the
+  panel logic run before it. Board I2C users hold `Crowpanel7::BusLock()` for the whole transaction.
 - Code style as in ../SmartPendant/CLAUDE.md: `// ***` banner before every function, `u` suffixes,
   uint32_t statistics counters, `new(std::nothrow)`.
 - No Claude co-author line in commits. Push only when the owner asks.

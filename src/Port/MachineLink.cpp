@@ -16,6 +16,8 @@
 #include "Port/EspUart.h"
 #include "Port/PendantLogic.h"
 
+#include <atomic>
+
 // *****************************************************************************
 // ***   Variables   ***********************************************************
 // *****************************************************************************
@@ -27,6 +29,8 @@ static FramedUart framed_uart(uart);
 static Result nvm_init = Result::ERR_CANNOT_EXECUTE;
 static Result nvm_read = Result::ERR_CANNOT_EXECUTE;
 static bool started = false;
+// Written by the loop task once, read by the PanelTask
+static std::atomic<bool> grbl_started(false);
 
 // *****************************************************************************
 // ***   Public: Start   *******************************************************
@@ -43,6 +47,16 @@ void MachineLink::Start(void)
     }
     // Writes the defaults of missing settings: once, after Init()
     nvm_read = NVM::GetInstance().GetReadResult();
+  }
+}
+
+// *****************************************************************************
+// ***   Public: StartGrbl   ***************************************************
+// *****************************************************************************
+void MachineLink::StartGrbl(void)
+{
+  if(started && !grbl_started.load())
+  {
     // As AppMain: the baud rate through framed_uart, which derives its
     // acknowledge timeout from it
     NVM& nvm = NVM::GetInstance();
@@ -51,7 +65,47 @@ void MachineLink::Start(void)
     framed_uart.SetAckTimeoutFloor((uint32_t)nvm.GetValue(NVM::ACK_MIN_MS));
     bool framed = (nvm.GetValue(NVM::TRANSPORT) == NVM::TRANSPORT_FRAMED);
     (void)GrblComm::GetInstance().InitTask(framed ? (IUart&)framed_uart : (IUart&)uart);
+    // After InitTask(): PanelMachine may call GrblComm from now on
+    grbl_started.store(true);
   }
+}
+
+// *****************************************************************************
+// ***   Public: IsGrblStarted   ***********************************************
+// *****************************************************************************
+bool MachineLink::IsGrblStarted(void)
+{
+  return grbl_started.load();
+}
+
+// *****************************************************************************
+// ***   Public: SetFramed   ***************************************************
+// *****************************************************************************
+bool MachineLink::SetFramed(bool framed)
+{
+  bool ok = false;
+  if(started && nvm_init.IsGood())
+  {
+    int32_t value = framed ? (int32_t)NVM::TRANSPORT_FRAMED : (int32_t)NVM::TRANSPORT_PLAIN;
+    ok = (NVM::GetInstance().SetValue(NVM::TRANSPORT, value) == Result::RESULT_OK);
+  }
+  return ok;
+}
+
+// *****************************************************************************
+// ***   Public: GetTransportText   ********************************************
+// *****************************************************************************
+const char* MachineLink::GetTransportText(void)
+{
+  int32_t t = NVM::GetInstance().GetValue(NVM::TRANSPORT);
+  const char* text = "transport: other";
+  if(t == NVM::TRANSPORT_FRAMED) text = "transport: framed";
+  else if(t == NVM::TRANSPORT_PLAIN) text = "transport: plain";
+  else
+  {
+    ; // Do nothing - MISRA rule
+  }
+  return text;
 }
 
 // *****************************************************************************
@@ -72,8 +126,8 @@ const char* MachineLink::GetNvmText(void)
 // *****************************************************************************
 const char* MachineLink::GetGrblText(void)
 {
-  const char* text = "grbl: no UART pins";
-  if((GRBL_TX_PIN >= 0) && (GRBL_RX_PIN >= 0))
+  const char* text = "grbl: link off (send g)";
+  if(grbl_started.load())
   {
     text = GrblComm::GetInstance().GetCurrentStateName();
   }

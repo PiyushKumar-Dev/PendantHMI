@@ -76,6 +76,21 @@ class Crowpanel7
     // ***   Public: TouchRead - true and the point while touched   ************
     // *************************************************************************
     static bool TouchRead(int32_t* x, int32_t* y);
+
+    // *************************************************************************
+    // ***   Public: BusLock - take the I2C bus for one whole transaction   ****
+    // *************************************************************************
+    // Wire's own lock covers a transfer, not the Wire.read() calls after it:
+    // every task that uses Wire(touch, panel reads, bus scan) holds this from
+    // beginTransmission()/requestFrom() to its last Wire.read(). Not
+    // recursive. The first call creates the lock: make it in setup(), before
+    // other tasks start(ExpanderInit() does).
+    static void BusLock(void);
+
+    // *************************************************************************
+    // ***   Public: BusUnlock   ***********************************************
+    // *************************************************************************
+    static void BusUnlock(void);
 };
 
 #endif

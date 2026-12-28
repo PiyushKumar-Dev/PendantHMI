@@ -4,12 +4,13 @@ ESP32-S3 firmware of the 7" pendant: ELECROW CrowPanel 7.0" HMI (DIS08070H, ESP3
 It replaces the SmartPendant board (STM32F411 + 3.5" screen); the operator panel stays the PanelMCU
 BlackPill, read over I2C (pin map P5).
 
-**Status: bring-up and logic port.** This version reads the operator panel over I2C and shows its
-state on the 7" display (a bench screen with a touch test) and on the USB serial port. The pendant
-logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl) is compiled in unchanged; the
-settings are stored in ESP32 flash, and the GrblComm task runs, but **the grblHAL UART has no pins
-yet** (open item below), so nothing is sent to the controller. The panel logic (PanelCtrl with its
-machine adapter), program sender and the operator screens follow phase by phase, as in the ESP32 spec
+**Status: panel logic and grblHAL link (bench).** This version reads the operator panel over I2C and
+runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter to GrblComm), in a
+task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
+USB serial port. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl) is
+compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
+controller until the owner sends `g` in the serial monitor**; before that the panel inputs do
+nothing. Program sender and the operator screens follow phase by phase, as in the ESP32 spec
 document.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
@@ -64,10 +65,10 @@ display did not start.
 
 At start the PSRAM size, the PCA9557 start sequence result, an I2C scan (expected: `0x18` PCA9557,
 `0x42` operator panel, `0x5D` GT911 touch) and the settings and grblHAL link state
-(`settings: OK, grbl: no UART pins`). Then once a second:
+(`settings: OK, transport: plain, grbl: link off (send g)`). Then once a second:
 
 ```
-PANEL OK   frames 1234 | btn B11..B0 000000000001 | axis 1 mode 3 feed 5 step 2 spindle 9 | mpg 120 | flags 0x00 | lost 0 crc 0 rd_err 0 | touches 3 last 412,240
+PANEL OK   frames 1234 | btn B11..B0 000000000001 | axis 1 mode 3 feed 5 step 2 spindle 9 | mpg 120 | flags 0x00 | lost 0 crc 0 rd_err 0 | touches 3 last 412,240 | grbl: link off (send g) | -
 ```
 
 - `PANEL OK` / `PANEL LOST`: link state (same rules as the 3.5" pendant).
@@ -75,13 +76,25 @@ PANEL OK   frames 1234 | btn B11..B0 000000000001 | axis 1 mode 3 feed 5 step 2 
 - `--` for a selector: invalid position (between positions, or the MCP23017 not readable).
 - `flags`: 0x01 starting, 0x02 input fault.
 - `touches`: touches since start and the last touch point.
-- Send `s` to scan the bus again.
+- Then the grblHAL state (`grbl: link off (send g)` until started, then GrblComm's state name) and
+  the panel message (`-` if none).
+
+Commands (one letter, no Enter needed):
+
+| Send | Does |
+|---|---|
+| `s` | scan the I2C bus again |
+| `g` | start the grblHAL link (UART1, below). Once per boot. |
+| `f` | store transport **framed** (the controller has the framed transport plugin) |
+| `p` | store transport plain (the default) |
+
+`f`/`p` apply at the next `g`; once the link runs, after a reboot. They are stored in flash.
 
 ## Code layout
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board, bench screen, panel I2C reader, `Port/` (IUart on the ESP32 UART driver, start of settings and GrblComm) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board, bench screen, panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -97,18 +110,38 @@ ESP32 port notes:
   (`lib/DevCore/Libraries/Eeprom24.*`): one blob per written page, 12 bytes each; 37 settings take 74
   blobs. The setting IDs and defaults are SmartPendant's. First start: "Some parameters set to
   default" (serial: `settings: defaults written`), then `settings: OK`.
-- **MPG_EN pin**: GrblComm's "pin" control modes need a pin the board doesn't have yet; the write does
-  nothing (`lib/DevCore/Platform.h`). Use the software command mode (`TX_CONTROL`).
+- **MPG_EN pin**: the board has none to spare; the pin write does nothing
+  (`lib/DevCore/Platform.h`). Control goes by the software command (0x8B): the default `TX_CONTROL`
+  (pin and command) and "command" both send it.
+- **Panel task** (`src/Port/PanelTask.*`): SmartPendant's PanelLink task with I2C in place of the
+  UART. Every 5 ms the panel read, every 10 ms PanelCtrl, every second the panel settings. PanelCtrl
+  runs only once the grblHAL link is started. No screen claims the handwheel yet.
+- **Machine adapter** (`src/Port/PanelMachine.*`): SmartPendant's `PanelMachine` without its screen
+  parts: no Program Sender yet (never "program running"), Cycle Start is the real-time cycle start.
+- **I2C bus**: the panel task (core 0) and the touch reads (core 1) share Wire. Wire's own lock
+  covers a transfer, not the reads after it, so every user holds `Crowpanel7::BusLock()` for a whole
+  transaction.
 - **[SMARTPENDANT:BOOTLOADER]** host command: restarts the ESP32 (there is no bootloader to enter).
 
-## Open item: grblHAL UART pins
+## grblHAL link: Option B
 
-From the V3.0 schematic (`Eagle_SCH&PCB/V3.0` in Elecrow's repository): the only free GPIO is IO38
-(GPIO_D connector); IO43/IO44 (UART connector) are also the USB-C CH340 port (470 ohm series
-resistors). Options: A) the UART connector (no soldering; boot text reaches the controller, no serial
-monitor while connected); B) IO38 (RX) + IO18 (TX, wire to the IO18 side of R12, speaker unused; check
-R57 is not fitted, it links IO38 to the touch INT line). Set `MachineLink::GRBL_TX_PIN/GRBL_RX_PIN`
-once decided; until then the UART is never started.
+Decided 2026-12-28 (Option A, the UART connector, would take the USB serial monitor). From the V3.0
+schematic (`Eagle_SCH&PCB/V3.0` in Elecrow's repository), UART1, 115200 baud, 3.3 V:
+
+| ESP32 board | Net | Controller (T41U5XBE, MPG/DRO serial) |
+|---|---|---|
+| IO38: GPIO_D connector J7 pin 1 | IO38_D | TX |
+| IO18: a pad of R12 | IO18_I2S_LRCLK | RX |
+| GND: J7 pin 4 | GND | GND |
+
+- IO38 is the only free GPIO. **R57 (10K, marked NC) must not be fitted**: it would join IO38 to the
+  touch INT line. Check on the board before wiring.
+- IO18 drives the speaker amplifier's LRCLK through R12 (0R). Nothing is removed: R12 is a 0 ohm
+  link, so both its pads are IO18 and the wire goes on either (pin 2 is the IO18 side, should R12
+  ever be taken off). The amplifier only sees the UART signal (no sound is used).
+- IO43/IO44 (UART connector) stay the USB-C CH340 port: the serial monitor keeps working.
+
+Pins: `src/Port/MachineLink.h`.
 
 ## Tests
 

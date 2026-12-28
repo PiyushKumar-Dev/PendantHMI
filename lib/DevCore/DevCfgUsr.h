@@ -29,6 +29,10 @@
 #define GRBLCOMM_TASK_PRIORITY (RTOS_IDLE_TASK_PRIORITY + 3u)
 #define GRBLCOMM_TASK_STACK_SIZE 4096u
 
+// Operator panel task: I2C reads, PanelCtrl(STM32: PanelLink, 384 words)
+#define PANEL_TASK_PRIORITY (RTOS_IDLE_TASK_PRIORITY + 3u)
+#define PANEL_TASK_STACK_SIZE 4096u
+
 // No DevCore watchdog task: ESP-IDF's task watchdog takes its place
 //#define WATCHDOG_STRICT
 
