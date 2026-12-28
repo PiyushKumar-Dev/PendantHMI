@@ -21,8 +21,13 @@
 //  Other tasks(the screen) read copies under the mutex: GetState(),
 //  GetMessage().
 //
-//  The handwheel is never claimed by a screen yet(no jog screen): it is
-//  PanelCtrl's alone. One wheel never feeds two motion paths.
+//  Touch buttons of the screen(TouchInput.h): the screen task passes its
+//  state with SetTouch() every loop; TouchMerge adds it to the panel snapshot
+//  before PanelCtrl runs. Reset and Feed Hold pressed while the link is down
+//  are sent from here.
+//
+//  The handwheel is never claimed by a screen yet: it is PanelCtrl's alone.
+//  One wheel never feeds two motion paths.
 //
 //******************************************************************************
 
@@ -35,6 +40,7 @@
 #include "Port/PendantLogic.h"
 #include "Port/PanelMachine.h"
 #include "PanelLink/PanelI2cReader.h"
+#include "Port/TouchInput.h"
 
 // *****************************************************************************
 // ***   PanelTask Class   *****************************************************
@@ -67,6 +73,29 @@ class PanelTask : public AppTask
     // *************************************************************************
     void GetMessage(char* out, uint32_t size);
 
+    // *************************************************************************
+    // ***   Public: SetTouch - the screen's touch buttons, every loop   *******
+    // *************************************************************************
+    // A state older than TouchInput::STALE_MS counts as released.
+    void SetTouch(const TouchInput::State& t);
+
+    // *************************************************************************
+    // ***   Public: GetTouchDropped - touch presses dropped(link, stop wins)  *
+    // *************************************************************************
+    // uint32_t counter: read without the mutex
+    inline uint32_t GetTouchDropped(void) const {return merge.GetDropped();}
+
+    // *************************************************************************
+    // ***   Public: GetTouchToggled - switches flipped by touch(bits)   *******
+    // *************************************************************************
+    inline uint16_t GetTouchToggled(void) const {return merge.GetToggled();}
+
+    // *************************************************************************
+    // ***   Public: GetTouchStale - PanelCtrl runs with a stale touch state  **
+    // *************************************************************************
+    // uint32_t counter: read without the mutex
+    inline uint32_t GetTouchStale(void) const {return touch_stale;}
+
   private:
     // Task timer period: the reader's poll period
     static constexpr uint32_t TASK_TIMER_PERIOD_MS = PanelI2cReader::POLL_MS;
@@ -79,11 +108,21 @@ class PanelTask : public AppTask
     // What the panel inputs do, and its way to the controller
     PanelCtrl ctrl;
     PanelMachine machine;
+    // Touch buttons: the newest state from the screen(under the mutex) and
+    // the time it came
+    TouchInput::State touch = {};
+    uint32_t touch_ms = 0u;
+    bool have_touch = false;
+    TouchMerge merge;
+    // PanelCtrl runs with a stale touch state(the screen task late)
+    uint32_t touch_stale = 0u;
+    // PANEL_ENABLE as applied
+    bool enabled = true;
     // Published copies, read by other tasks under the mutex
     PanelLinkCore::Snapshot snapshot = {};
     PanelI2cReader::Stats stats = {};
     char message[PanelCtrl::MSG_LEN + 1u] = {0};
-    // Protects snapshot, stats and message
+    // Protects snapshot, stats, message and the touch state
     RtosMutex mutex;
     // Time of the last PanelCtrl run
     uint32_t ctrl_ms = 0u;

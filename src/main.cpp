@@ -16,8 +16,12 @@
 //  (PanelCtrl). Nothing goes to the grblHAL controller until the owner sends
 //  'g': the panel inputs do nothing before that.
 //
-//  Display: a bench screen(Ui/PanelScreen) with the link state, buttons,
-//   selectors, handwheel and counters; a dot follows the finger.
+//  Display, two screens(a button in the header switches):
+//   Machine(Ui/MachineScreen, shown at start): positions, controller and
+//    panel state, touch buttons for the panel functions(Port/TouchInput.h).
+//    The touch state goes to the PanelTask every loop.
+//   Panel test(Ui/PanelScreen): the link state, buttons, selectors,
+//    handwheel and counters; a dot follows the finger.
 //  Serial monitor: 115200 baud on the USB-C port. Once a second one line:
 //   link state, frames, buttons B11..B0, selector positions, handwheel count,
 //   flags, error counters, the touch point, the grblHAL state and the panel
@@ -41,6 +45,7 @@
 #include "Port/MachineLink.h"
 #include "Port/PanelTask.h"
 #include "Ui/PanelScreen.h"
+#include "Ui/MachineScreen.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -64,6 +69,7 @@ static constexpr uint32_t DRAW_BUF_SIZE = (uint32_t)Crowpanel7::WIDTH * DRAW_LIN
 // ***   Variables   ***********************************************************
 // *****************************************************************************
 static PanelScreen screen;
+static MachineScreen machine;
 // Copies of the PanelTask state, made by the loop task
 static PanelLinkCore::Snapshot panel_state = {};
 static PanelI2cReader::Stats panel_stats = {};
@@ -116,6 +122,42 @@ static void ReadTouch(lv_indev_t* indev, lv_indev_data_t* data)
 }
 
 // *****************************************************************************
+// ***   Private: OnSwitch - a header button shows the other screen   *********
+// *****************************************************************************
+static void OnSwitch(lv_event_t* e)
+{
+  lv_obj_t* target = (lv_obj_t*)lv_event_get_user_data(e);
+  if(target != nullptr) lv_screen_load(target);
+}
+
+// *****************************************************************************
+// ***   Private: AddSwitch - a button on parent that shows target   ********
+// *****************************************************************************
+static void AddSwitch(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, const char* text, lv_obj_t* target)
+{
+  lv_obj_t* b = lv_button_create(parent);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_set_size(b, w, h);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x455A64u), 0);
+  lv_obj_t* l = lv_label_create(b);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+  lv_label_set_text(l, text);
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, OnSwitch, LV_EVENT_CLICKED, target);
+}
+
+// *****************************************************************************
+// ***   Private: UpdateMachine - the machine screen from the newest state   *
+// *****************************************************************************
+static void UpdateMachine(void)
+{
+  char msg[PanelCtrl::MSG_LEN + 1u];
+  PanelTask::GetInstance().GetMessage(msg, sizeof(msg));
+  machine.Update(panel_state, MachineLink::IsGrblStarted(), msg, PanelTask::GetInstance().GetTouchToggled());
+}
+
+// *****************************************************************************
 // ***   Private: StartDisplay - panel, touch, LVGL, first frame   ***********
 // *****************************************************************************
 static bool StartDisplay(void)
@@ -143,6 +185,12 @@ static bool StartDisplay(void)
   lv_indev_set_read_cb(indev, ReadTouch);
   screen.Create();
   screen.Update(panel_state, panel_stats);
+  lv_obj_t* panel_scr = lv_screen_active();
+  machine.Create();
+  AddSwitch(panel_scr, 380, 8, 140, 56, "MACHINE", machine.GetScreen());
+  AddSwitch(machine.GetScreen(), 556, 6, 228, 48, "PANEL TEST", panel_scr);
+  UpdateMachine();
+  lv_screen_load(machine.GetScreen());
   // Draw the first frame before the backlight comes on: no garbage flash
   lv_refr_now(disp);
   Crowpanel7::BacklightOn();
@@ -207,12 +255,13 @@ static void PrintState(void)
   char line[320];
   snprintf(line, sizeof(line),
            "%-10s frames %lu | btn B11..B0 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
-           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s",
+           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s | tdrop %lu tstale %lu",
            PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, sel[PANEL_SEL_AXIS],
            sel[PANEL_SEL_MODE], sel[PANEL_SEL_FEED], sel[PANEL_SEL_RAPID_STEP], sel[PANEL_SEL_SPINDLE],
            (long)s.latest.mpg_count, (unsigned)s.latest.flags, (unsigned long)s.link_losses,
            (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors, (unsigned long)touch_count,
-           (long)touch_x, (long)touch_y, MachineLink::GetGrblText(), (msg[0] != '\0') ? msg : "-");
+           (long)touch_x, (long)touch_y, MachineLink::GetGrblText(), (msg[0] != '\0') ? msg : "-",
+           (unsigned long)PanelTask::GetInstance().GetTouchDropped(), (unsigned long)PanelTask::GetInstance().GetTouchStale());
   Serial.println(line);
 }
 
@@ -292,8 +341,13 @@ void loop(void)
       PanelTask::GetInstance().GetState(panel_state, panel_stats);
       screen.Update(panel_state, panel_stats);
       screen.ShowTouch(touch_down, touch_x, touch_y);
+      UpdateMachine();
     }
     (void)lv_timer_handler();
+    // Held touch buttons after LVGL read the touch: to the panel task, every
+    // loop(a state it doesn't get counts as released)
+    machine.PollTouch();
+    PanelTask::GetInstance().SetTouch(machine.GetTouch());
   }
   if((uint32_t)(now - print_ms) >= PRINT_MS)
   {

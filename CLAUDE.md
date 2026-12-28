@@ -21,6 +21,9 @@ ESP32-S3 firmware of the 7" pendant (ELECROW CrowPanel DIS08070H). See README.md
 - grblHAL UART: Option B (README), IO18 TX / IO38 RX. The link starts only on the owner's `g`
   command (`MachineLink::StartGrbl()`): never start it from boot code or a timer, and never let the
   panel logic run before it. Board I2C users hold `Crowpanel7::BusLock()` for the whole transaction.
+- Touch machine buttons go only through `TouchInput`/`TouchMerge` into PanelCtrl's snapshot (rules in
+  `src/Port/TouchInput.h`): never call GrblComm or PanelMachine from a screen for motion, and never
+  add a touch E-stop. After a change there run `test/host/run.sh` and break a rule on purpose once.
 - Code style as in ../SmartPendant/CLAUDE.md: `// ***` banner before every function, `u` suffixes,
   uint32_t statistics counters, `new(std::nothrow)`.
 - No Claude co-author line in commits. Push only when the owner asks.
