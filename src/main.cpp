@@ -31,6 +31,7 @@
 //    g  start the grblHAL link(UART1, Option B pins). Once per boot.
 //    f  store transport framed(the controller's framed plugin)
 //    p  store transport plain
+//    d  SD card: type, size, the root folder and /Scripts(read only)
 //   f and p apply at the next 'g'; once the link runs, after a reboot.
 //
 //******************************************************************************
@@ -43,6 +44,7 @@
 #include <new>
 #include <lvgl.h>
 #include "Board/Crowpanel7.h"
+#include "Board/SdCard.h"
 #include "Port/MachineLink.h"
 #include "Port/PanelTask.h"
 #include "Ui/PanelScreen.h"
@@ -306,6 +308,10 @@ static void HandleCommand(int c)
       MachineLink::StartGrbl();
     }
   }
+  else if(c == 'd')
+  {
+    SdCard::PrintList(Serial);
+  }
   else if((c == 'f') || (c == 'p'))
   {
     bool ok = MachineLink::SetFramed(c == 'f');
@@ -333,6 +339,9 @@ void setup(void)
   // Before the scan: the expander releases the touch controller from reset
   Serial.println(Crowpanel7::ExpanderInit() ? "PCA9557: start sequence done" : "PCA9557: does not answer");
   ScanBus();
+  // SD card(read only): mounted once here, again by 'd'
+  (void)SdCard::Mount();
+  SdCard::PrintInfo(Serial);
   // Settings, then the panel task that uses them. The grblHAL link waits
   // for 'g'.
   MachineLink::Start();

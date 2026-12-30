@@ -88,7 +88,8 @@ screens need a bigger `LV_MEM_SIZE` (`include/lv_conf.h`, 128 kB).
 ## What the serial monitor shows
 
 At start the PSRAM size, the PCA9557 start sequence result, an I2C scan (expected: `0x18` PCA9557,
-`0x42` operator panel, `0x5D` GT911 touch) and the settings and grblHAL link state
+`0x42` operator panel, `0x5D` GT911 touch), the SD card (`SD: SDHC, 15193 MB, 2 MB used` or
+`SD: no card(or not readable)`) and the settings and grblHAL link state
 (`settings: OK, transport: plain, grbl: link off (send g)`). Then once a second:
 
 ```
@@ -111,6 +112,7 @@ Commands (one letter, no Enter needed):
 | `g` | start the grblHAL link (UART1, below). Once per boot. |
 | `f` | store transport **framed** (the controller has the framed transport plugin) |
 | `p` | store transport plain (the default) |
+| `d` | SD card: type and size, then the root folder and `/Scripts` (at most 40 entries each). Mounts the card again if it was put in after start. |
 
 `f`/`p` apply at the next `g`; once the link runs, after a reboot. They are stored in flash.
 
@@ -118,7 +120,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board, screens (`Ui/`), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), screens (`Ui/`), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -146,6 +148,22 @@ ESP32 port notes:
   covers a transfer, not the reads after it, so every user holds `Crowpanel7::BusLock()` for a whole
   transaction.
 - **[SMARTPENDANT:BOOTLOADER]** host command: restarts the ESP32 (there is no bootloader to enter).
+
+## SD card
+
+Bring-up only (ESP32 spec, phase "ESP32 bring-up"): the card is mounted at start and listed with `d`.
+**Read only**: nothing writes, formats or deletes on the card. Program Sender, which will read the
+programs, waits for the owner's team to decide the 7" screens. Pins from the V3.0 schematic (part SD1,
+SPI mode, `src/Board/SdCard.h`):
+
+| Signal | ESP32 | Net |
+|---|---|---|
+| CS | IO10 | IO10_TF_CS (10K pull-up R67) |
+| MOSI | IO11 | IO11_TF_SPI_MOSI/TP_DIN (10K pull-up R23) |
+| SCLK | IO12 | IO12_TF_CLK/TP_CLK |
+| MISO | IO13 | IO13_TF_SPI_MISO/TP_OUT (10K pull-up R24) |
+
+FSPI host, 4 MHz (the SD library's default). Use a FAT32-formatted card.
 
 ## grblHAL link: Option B
 
