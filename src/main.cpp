@@ -19,7 +19,8 @@
 //  Display: the operator UI(Ui/Frame, shown at start), the 3.5" pendant's
 //   pages being ported one phase at a time(README "Screens port"); the
 //   pendant buttons P1-P7 work as the 3.5" buttons(Ui/Keys). Ported: MPG
-//   (Ui/MpgPage) and GCODE SENDER(Ui/SenderPage); the others are stand-ins
+//   (Ui/MpgPage), GCODE SENDER(Ui/SenderPage), OVERRIDE(Ui/OverridePage)
+//   and POWER FEED(Ui/PowerFeedPage); the others are stand-ins
 //   (Ui/PlaceholderPage); the I/O page has a bench menu
 //   for the message box, the value box and the bench screens:
 //   Machine(Ui/MachineScreen): positions, controller and panel state and
@@ -58,6 +59,8 @@
 #include "Ui/PlaceholderPage.h"
 #include "Ui/MpgPage.h"
 #include "Ui/SenderPage.h"
+#include "Ui/OverridePage.h"
+#include "Ui/PowerFeedPage.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -88,8 +91,8 @@ static SettingsScreen settings;
 // Pages of the operator UI: the 3.5" pendant's, in its order, and the phase
 // of the screens port that ports each(README "Screens port")
 static MpgPage page_mpg;
-static PlaceholderPage page_override("OVERRIDE", 3u);
-static PlaceholderPage page_power_feed("POWER FEED", 3u);
+static OverridePage page_override;
+static PowerFeedPage page_power_feed;
 static PlaceholderPage page_rotary("ROTARY TABLE", 7u);
 static SenderPage page_sender;
 static PlaceholderPage page_generator("GCODE GENERATOR", 6u);

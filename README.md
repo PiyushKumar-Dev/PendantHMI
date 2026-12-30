@@ -9,9 +9,10 @@ runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter
 task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
 USB serial port. The operator UI is being ported from the 3.5" pendant, every screen with all its
 functions plus I/O status pages (owner, 2026-12-31; plan and progress: "Screens port" below). Phases 0
-to 2 are in: the frame (page header, status box, soft buttons, message box, value box, menu), the 7
+to 3 are in: the frame (page header, status box, soft buttons, message box, value box, menu), the 7
 pendant buttons P1-P7 working as the 3.5" buttons, the MPG page (jog with the panel handwheel,
-positions, spindle) and the GCODE SENDER page (programs from the SD card); the other pages are
+positions, spindle), the GCODE SENDER page (programs from the SD card), the OVERRIDE page and the
+POWER FEED page; the other pages are
 stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
 controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing.
@@ -110,6 +111,23 @@ test/host/run.sh                         # host tests (Linux/WSL, needs ../Panel
   is sent in Tool. **Stop** stops streaming, then the frame's Stop/Reset/Unlock. Leaving the page
   stops streaming. The panel's Cycle Start on this page in Idle is Run, elsewhere the real-time cycle
   start (as on the 3.5").
+- **OVERRIDE** page (`src/Ui/OverridePage.*`, the 3.5" Override Control; knob steps in
+  `src/Logic/OverrideKnob.*`, host-tested): the axis positions; FEED and SPEED show the controller's
+  overrides, tap one to choose it (green; none at first), then the knob changes it: one real-time
+  step per period, coarse (10 %) while more than 10 clicks are left, then fine (1 %). **100%** resets
+  that override; FLOOD and MIST toggle the coolant (green text when on). Before the link runs
+  (`g`) nothing is sent and knob clicks are dropped. The soft buttons are the frame's Run/Hold and
+  Stop/Reset/Unlock.
+- **POWER FEED** page (`src/Ui/PowerFeedPage.*`, the 3.5" Delay Control; logic in
+  `src/Logic/PowerFeed.*`, host-tested): a row per axis with the target (tap to choose it: green;
+  yellow while it differs from the position, otherwise red), the position and the difference; on a
+  lathe X shows Radius or Diameter. The scale buttons (0.001/0.01/0.1 mm or 0.0001/0.001/0.01 inch)
+  set how much a knob click changes the chosen target; FEED (tap it: green) is changed by the knob,
+  1 to 10000 in the report feed units, 300 at start. In Idle: **Go!** sends one absolute jog of X, Y
+  and Z to their targets at that feed, **Current** sets the chosen target to the axis position;
+  otherwise the frame's Run/Hold and Stop/Reset/Unlock. Targets are set to the positions at start,
+  after the controller settings change and when a jog ends (Jog to Idle). Before the link runs
+  nothing is sent.
 - after an NVM error at start: the NVM ERROR message on the SETTINGS page, as on the 3.5" pendant.
 - each page not ported yet shows its name, its phase, the last pendant button event and the knob
   count. The **I/O** page also has a bench menu: message box test, value box tests (number, list),
@@ -157,7 +175,7 @@ agreed 2026-12-31, one phase at a time (each: 0 warnings, host tests, TEST_PLAN 
 | 0 | Frame: page header, status box, soft buttons, message box, value box, menu; pendant buttons P1-P7; handwheel as the UI knob | **done** |
 | 1 | MPG page (DirectControl): jog/DRO, the screen's wheel claim; frame commands on | **done** |
 | 2 | GCODE SENDER (Program Sender) with the SD card; the panel's Cycle Start and "program running" | **done** |
-| 3 | OVERRIDE, POWER FEED | |
+| 3 | OVERRIDE, POWER FEED | **done** |
 | 4 | SETTINGS (General, MPG, Probe, Info) | |
 | 5 | PROBE (its logic moved to a host-tested class first) | |
 | 6 | GCODE GENERATOR (scripts in /Scripts) | |
@@ -225,7 +243,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), screen logic moved out for host tests (`Logic/`: MpgJog, ProgramStream, TextLines), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter, SD program file) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), screen logic moved out for host tests (`Logic/`: MpgJog, ProgramStream, TextLines, OverrideKnob, PowerFeed), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter, SD program file) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -321,6 +339,10 @@ Pins: `src/Port/MachineLink.h`.
   the line sent, a streamed program with read errors on either file position, M6), the loading
   (in memory, streamed, lines over 80 characters, read errors, a file gone), the file list, the
   knob (selection, overrides) and the text box rules.
+- the OVERRIDE knob steps (`src/Logic/OverrideKnob.*`: coarse/fine thresholds, one step per period,
+  both overrides, Clear) and POWER FEED (`src/Logic/PowerFeed.*`: Setup, knob and scale, target and
+  feed limits, the Go jog text in mm, inch and with two axes, Current, not Idle or not in control,
+  the end of a jog against Run or Hold to Idle) against the real GrblComm.
 
 The shared logic is tested by SmartPendant's own host tests (`python3 Tests/host/run.py` there).
 

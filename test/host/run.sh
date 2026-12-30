@@ -74,3 +74,13 @@ ${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -Wno-register -I "$PS
   "$ROOT/src/Logic/ProgramStream.cpp" "$ROOT/src/Logic/TextLines.cpp" "$ROOT/test/host/program_stream.cpp" \
   "$PS/GrblComm.o" -o "$PS/program_stream"
 "$PS/program_stream"
+
+
+# OVERRIDE and POWER FEED(src/Logic/OverrideKnob, PowerFeed): the 3.5"
+# OverrideCtrlScr and DelayControlScr arithmetic against the real GrblComm,
+# on the stage of the Program Sender test
+cp "$ROOT/src/Logic/OverrideKnob.h" "$ROOT/src/Logic/PowerFeed.h" "$PS/own/Logic/"
+${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -Wno-register -I "$PS/own" -isystem "$PS" \
+  "$ROOT/src/Logic/OverrideKnob.cpp" "$ROOT/src/Logic/PowerFeed.cpp" "$ROOT/test/host/override_power_feed.cpp" \
+  "$PS/GrblComm.o" -o "$PS/override_power_feed"
+"$PS/override_power_feed"
