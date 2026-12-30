@@ -31,6 +31,9 @@
 //
 //  Commands to the controller from the frame(Run/Hold, Stop/Reset/Unlock,
 //  MPG take/release) are on since phase 1(the MPG page), as on the 3.5".
+//  The panel's Cycle Start(RequestCycleStart(), from the panel task) is done
+//  in TimerExpired(): Run of the GCODE SENDER page shown in IDLE, otherwise
+//  the real-time cycle start(the 3.5" PanelCycleStart()).
 //  Before the grblHAL link runs('g') the frame never calls GrblComm commands.
 //
 //******************************************************************************
@@ -128,6 +131,20 @@ class Frame : public IInput
     void DisableScreenChange(void);
 
     // *************************************************************************
+    // ***   Public: SetCycleStartPage - Program Sender   ********************
+    // *************************************************************************
+    // The page whose Run the panel's Cycle Start presses in IDLE.
+    inline void SetCycleStartPage(IPage* p) {cycle_start_page = p;}
+
+    // *************************************************************************
+    // ***   Public: RequestCycleStart - the panel's Cycle Start, any task   **
+    // *************************************************************************
+    // Done by TimerExpired()(loop task): the 3.5" Application::
+    // PanelCycleStart() - Program Sender's own start on its page in IDLE,
+    // otherwise the real-time cycle start.
+    static void RequestCycleStart(void);
+
+    // *************************************************************************
     // ***   Public: ProcessCallback - a button of the frame or a page   *******
     // *************************************************************************
     void ProcessCallback(const void* ptr);
@@ -168,6 +185,8 @@ class Frame : public IInput
     uint32_t shown_cnt = 0u;
     // Index into shown_idx of the page shown
     uint32_t scr_idx = 0u;
+    // Page of RequestCycleStart(), nullptr if none
+    IPage* cycle_start_page = nullptr;
 
     lv_obj_t* scr = nullptr;
     Header header;

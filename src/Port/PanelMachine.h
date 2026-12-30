@@ -12,7 +12,7 @@
 //  Called from the PanelTask. Getters read GrblComm fields(32-bit loads);
 //  commands go through GrblComm's queue, which is safe from any task.
 //  SmartPendant Application/PanelMachine.h with the ESP32 include; the
-//  source leaves out SmartPendant's screens(Program Sender).
+//  source has Program Sender(Ui/SenderPage) and Cycle Start(Ui/Frame).
 //  GrblComm must run(MachineLink::StartGrbl()) before any call.
 //
 //******************************************************************************

@@ -9,13 +9,14 @@ runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter
 task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
 USB serial port. The operator UI is being ported from the 3.5" pendant, every screen with all its
 functions plus I/O status pages (owner, 2026-12-31; plan and progress: "Screens port" below). Phases 0
-and 1 are in: the frame (page header, status box, soft buttons, message box, value box, menu), the 7
-pendant buttons P1-P7 working as the 3.5" buttons, and the MPG page (jog with the panel handwheel,
-positions, spindle); the other pages are stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
+to 2 are in: the frame (page header, status box, soft buttons, message box, value box, menu), the 7
+pendant buttons P1-P7 working as the 3.5" buttons, the MPG page (jog with the panel handwheel,
+positions, spindle) and the GCODE SENDER page (programs from the SD card); the other pages are
+stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
 controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing.
 Panel protocol VER 2 (19 buttons, with the pendant buttons P1-P7): needs PanelMCU 0.2. The SD card is
-mounted read only and listed with `d`. What this version can't do: `../SmartPendant/docs/LIMITATIONS.md` section 4a.
+read only: listed with `d`, programs loaded by the GCODE SENDER page. What this version can't do: `../SmartPendant/docs/LIMITATIONS.md` section 4a.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
 example (github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480, `example/V3.0/Arduino`), see
@@ -93,6 +94,22 @@ test/host/run.sh                         # host tests (Linux/WSL, needs ../Panel
   panel passes the clicks to the page after its own MPG has stopped); with no axis picked, or in any
   other panel mode, the wheel moves nothing from this page. Knob clicks never jog. Each page shown
   starts with no axis picked.
+- **GCODE SENDER** page (`src/Ui/SenderPage.*`, the 3.5" Program Sender; streaming and loading in
+  `src/Logic/ProgramStream.*`, host-tested): **Open** (middle) lists the program files of the SD
+  card's root folder (`.nc*`, `.gc*`, `.tap`, 32 at most, `-- Too many files! --` past that); Select
+  loads the file. A program up to 256 kB is kept in memory (blue selector, the knob moves the
+  selection); a bigger one is checked first (`CHECKING PROGRAM`: a line over 80 characters refuses
+  it) and streamed from the card (red selector). Program line numbers are removed; each line is sent
+  with its position as `N`, one line at a time, the next only after `ok`, between `;$PROGRAM=START`
+  and `;$PROGRAM=END`. **Run** only from the first line, in control, Idle, with the controller's
+  status OK; otherwise the frame's Run/Hold. While it runs: the selector follows the line the
+  controller reports executing (filled) or, without line numbers in `$10`, the line sent next
+  (frame); the knob changes the FEED or SPEED override (tap to choose, green); F and M toggle flood
+  and mist; Open and the page change are off. Any answer but `ok`, a read error or a long line stops
+  it with `PROGRAM STOPPED` (no end marker). A manual tool change (M6) is acknowledged once, nothing
+  is sent in Tool. **Stop** stops streaming, then the frame's Stop/Reset/Unlock. Leaving the page
+  stops streaming. The panel's Cycle Start on this page in Idle is Run, elsewhere the real-time cycle
+  start (as on the 3.5").
 - after an NVM error at start: the NVM ERROR message on the SETTINGS page, as on the 3.5" pendant.
 - each page not ported yet shows its name, its phase, the last pendant button event and the knob
   count. The **I/O** page also has a bench menu: message box test, value box tests (number, list),
@@ -139,7 +156,7 @@ agreed 2026-12-31, one phase at a time (each: 0 warnings, host tests, TEST_PLAN 
 |---|---|---|
 | 0 | Frame: page header, status box, soft buttons, message box, value box, menu; pendant buttons P1-P7; handwheel as the UI knob | **done** |
 | 1 | MPG page (DirectControl): jog/DRO, the screen's wheel claim; frame commands on | **done** |
-| 2 | GCODE SENDER (Program Sender) with the SD card | |
+| 2 | GCODE SENDER (Program Sender) with the SD card; the panel's Cycle Start and "program running" | **done** |
 | 3 | OVERRIDE, POWER FEED | |
 | 4 | SETTINGS (General, MPG, Probe, Info) | |
 | 5 | PROBE (its logic moved to a host-tested class first) | |
@@ -208,7 +225,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), screen logic moved out for host tests (`Logic/`: MpgJog), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), screen logic moved out for host tests (`Logic/`: MpgJog, ProgramStream, TextLines), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter, SD program file) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -232,8 +249,10 @@ ESP32 port notes:
   runs only once the grblHAL link is started. It publishes PanelCtrl's knob count (`GetKnob()`) and
   wheel motion (`GetWheel()`) for the UI, and passes the MPG page's wheel claim (`ClaimWheel()`) to
   PanelCtrl, as SmartPendant's PanelLink does with InputDrv's.
-- **Machine adapter** (`src/Port/PanelMachine.*`): SmartPendant's `PanelMachine` without its screen
-  parts: no Program Sender yet (never "program running"), Cycle Start is the real-time cycle start.
+- **Machine adapter** (`src/Port/PanelMachine.*`): SmartPendant's `PanelMachine`. "Program
+  running" is the GCODE SENDER page's (an atomic it sets before Run, so the panel sends no line once
+  a program may start); Cycle Start is a request the frame carries out in the loop task within one
+  UI period (100 ms): Run on the GCODE SENDER page in Idle, otherwise the real-time cycle start.
 - **I2C bus**: the panel task (core 0) and the touch reads (core 1) share Wire. Wire's own lock
   covers a transfer, not the reads after it, so every user holds `Crowpanel7::BusLock()` for a whole
   transaction.
@@ -241,9 +260,9 @@ ESP32 port notes:
 
 ## SD card
 
-Bring-up only (ESP32 spec, phase "ESP32 bring-up"): the card is mounted at start and listed with `d`.
-**Read only**: nothing writes, formats or deletes on the card. Program Sender, which will read the
-programs, waits for the owner's team to decide the 7" screens. Pins from the V3.0 schematic (part SD1,
+The card is mounted at start, listed with `d`, mounted again by Open on the GCODE SENDER page (a card
+put in later is found), and read by it (`src/Port/SdProgramFile.*`: files of the root folder).
+**Read only**: nothing writes, formats or deletes on the card. Pins from the V3.0 schematic (part SD1,
 SPI mode, `src/Board/SdCard.h`):
 
 | Signal | ESP32 | Net |
@@ -295,7 +314,13 @@ Pins: `src/Port/MachineLink.h`.
   passed - no jog, pending clicks dropped when the panel stops passing, the feed on a new direction
   and from the wheel speed, lathe X inverted, "Match machine speed limits" (allowance, its cap, the
   pending limit), 64-bit feed math, a failed jog dropping its clicks, one axis per tick, the click
-  speed, and a random test (seeds 1, 2, 3, 7, 42, 99).
+  speed, and a random test (seeds 1, 2, 3, 7, 42, 99);
+- the GCODE SENDER (`src/Logic/ProgramStream.*`, `TextLines.*`) against the real GrblComm, with
+  SmartPendant's host stubs: SmartPendant's sender, line number and tool change scenarios (one line
+  in flight, every answer, Run conditions, `N` words, the markers, the selection following `Ln:` or
+  the line sent, a streamed program with read errors on either file position, M6), the loading
+  (in memory, streamed, lines over 80 characters, read errors, a file gone), the file list, the
+  knob (selection, overrides) and the text box rules.
 
 The shared logic is tested by SmartPendant's own host tests (`python3 Tests/host/run.py` there).
 

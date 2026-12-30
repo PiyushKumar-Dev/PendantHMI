@@ -18,8 +18,9 @@
 //
 //  Display: the operator UI(Ui/Frame, shown at start), the 3.5" pendant's
 //   pages being ported one phase at a time(README "Screens port"); the
-//   pendant buttons P1-P7 work as the 3.5" buttons(Ui/Keys). Phase 0: the
-//   pages are stand-ins(Ui/PlaceholderPage); the I/O page has a bench menu
+//   pendant buttons P1-P7 work as the 3.5" buttons(Ui/Keys). Ported: MPG
+//   (Ui/MpgPage) and GCODE SENDER(Ui/SenderPage); the others are stand-ins
+//   (Ui/PlaceholderPage); the I/O page has a bench menu
 //   for the message box, the value box and the bench screens:
 //   Machine(Ui/MachineScreen): positions, controller and panel state and
 //    the panel buttons as indicators.
@@ -56,6 +57,7 @@
 #include "Ui/Frame.h"
 #include "Ui/PlaceholderPage.h"
 #include "Ui/MpgPage.h"
+#include "Ui/SenderPage.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -89,7 +91,7 @@ static MpgPage page_mpg;
 static PlaceholderPage page_override("OVERRIDE", 3u);
 static PlaceholderPage page_power_feed("POWER FEED", 3u);
 static PlaceholderPage page_rotary("ROTARY TABLE", 7u);
-static PlaceholderPage page_sender("GCODE SENDER", 2u);
+static SenderPage page_sender;
 static PlaceholderPage page_generator("GCODE GENERATOR", 6u);
 static PlaceholderPage page_probe("PROBE", 5u);
 static PlaceholderPage page_settings("SETTINGS", 4u);
@@ -231,6 +233,7 @@ static bool StartDisplay(void)
   frame.AddPage(&page_settings, Frame::PM_ALL, true);
   frame.AddPage(&page_io, Frame::PM_ALL);
   frame.Create();
+  frame.SetCycleStartPage(&page_sender);
   // Back from the bench screens
   AddSwitch(machine.GetScreen(), 674, 6, 110, 48, "PAGES", frame.GetScreen());
   frame.TimerExpired(panel_state);

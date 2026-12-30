@@ -50,3 +50,27 @@ for seed in 1 2 3 7 42 99; do "$OUT/keys" $seed; done
 ${CXX:-g++} -std=c++17 $SAN $WARN -I "$ROOT/src/Logic" -I "$ROOT/lib/DevCore" \
   "$ROOT/src/Logic/MpgJog.cpp" "$ROOT/test/host/mpg_jog.cpp" -o "$OUT/mpg_jog"
 for seed in 1 2 3 7 42 99; do "$OUT/mpg_jog" $seed; done
+
+
+# Program Sender(src/Logic/ProgramStream, TextLines): the 3.5" streaming
+# scenarios against the real GrblComm, with SmartPendant's host stubs
+# (../SmartPendant/Tests/host/stubs); GrblComm.h and ProgramStream.h get their
+# private members public, as in SmartPendant's regression test.
+SP="$(cd "${SMARTPENDANT_DIR:-$ROOT/../SmartPendant}" && pwd)"
+PS="$OUT/program_stream"
+mkdir -p "$PS/Framework" "$PS/Port" "$PS/own/Logic"
+cp "$SP"/Tests/host/stubs/*.h "$PS/"
+sed 's/private:/public:/' "$ROOT/lib/PendantLogic/GrblComm.h" > "$PS/GrblComm.h"
+cp "$ROOT/lib/PendantLogic/GrblComm.cpp" "$ROOT/lib/PendantLogic/Version.h" "$PS/"
+for f in Decimal32.h IUart.h; do cp "$(find "$ROOT/lib" -name "$f" | head -1)" "$PS/"; done
+cp "$ROOT/lib/DevCore/Framework/Result.h" "$PS/" && cp "$ROOT/lib/DevCore/Framework/Result.h" "$PS/Framework/"
+echo '#include "GrblComm.h"' > "$PS/Port/PendantLogic.h"
+sed 's/private:/public:/' "$ROOT/src/Logic/ProgramStream.h" > "$PS/own/Logic/ProgramStream.h"
+cp "$ROOT/src/Logic/TextLines.h" "$PS/own/Logic/"
+# GrblComm.cpp: SmartPendant's file, SmartPendant's flags
+${CXX:-g++} -std=c++17 $SAN -Wno-register -Wno-format -I "$PS" -c "$PS/GrblComm.cpp" -o "$PS/GrblComm.o"
+# Our code: strict(shared headers as system headers)
+${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -Wno-register -I "$PS/own" -isystem "$PS" \
+  "$ROOT/src/Logic/ProgramStream.cpp" "$ROOT/src/Logic/TextLines.cpp" "$ROOT/test/host/program_stream.cpp" \
+  "$PS/GrblComm.o" -o "$PS/program_stream"
+"$PS/program_stream"

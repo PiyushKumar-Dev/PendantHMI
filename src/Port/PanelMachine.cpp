@@ -3,9 +3,9 @@
 //
 //  @details Operator panel: IPanelMachine over GrblComm, ESP32 source
 //
-//  SmartPendant Application/PanelMachine.cpp without its screen parts: no
-//  Program Sender yet(IsProgramRunning() is false) and Cycle Start is the
-//  real-time cycle start(what SmartPendant does outside Program Sender)
+//  SmartPendant Application/PanelMachine.cpp with the ESP32 screens: Program
+//  Sender is Ui/SenderPage, and Cycle Start goes to the loop task(Ui/Frame::
+//  RequestCycleStart()), where the 3.5" Application::PanelCycleStart() is
 //
 //  @section LICENSE
 //
@@ -17,6 +17,8 @@
 // ***   Includes   ************************************************************
 // *****************************************************************************
 #include "Port/PanelMachine.h"
+#include "Ui/Frame.h"
+#include "Ui/SenderPage.h"
 
 // The panel's states mirror GrblComm's, in the same order
 static_assert((uint32_t)IPanelMachine::ST_SLEEP == (uint32_t)GrblComm::SLEEP, "IPanelMachine::State order");
@@ -55,8 +57,7 @@ uint32_t PanelMachine::GetErrorCode()
 // *****************************************************************************
 bool PanelMachine::IsProgramRunning()
 {
-  // No Program Sender on the ESP32 yet
-  return false;
+  return SenderPage::IsProgramRunning();
 }
 
 // *****************************************************************************
@@ -168,8 +169,7 @@ void PanelMachine::Reset()
 // *****************************************************************************
 void PanelMachine::CycleStart()
 {
-  // Real-time cycle start(SmartPendant Application, outside Program Sender)
-  (void)GrblComm::GetInstance().Run();
+  Frame::RequestCycleStart();
 }
 
 // *****************************************************************************

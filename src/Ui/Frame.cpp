@@ -17,6 +17,7 @@
 #include "Port/MachineLink.h"
 #include "Port/PanelTask.h"
 #include "Port/PendantLogic.h"
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
@@ -24,6 +25,8 @@ using namespace UiKit;
 
 // Commands from the frame to the controller(header comment): on since phase 1
 static constexpr bool MACHINE_COMMANDS = true;
+// The panel's Cycle Start, from the panel task(RequestCycleStart())
+static std::atomic<bool> cycle_start_request(false);
 
 // Status box layout
 static constexpr int32_t MPG_W = 128;
@@ -644,8 +647,31 @@ void Frame::TimerExpired(const PanelLinkCore::Snapshot& panel)
     }
   }
 
+  // The panel's Cycle Start(a request before the link ran is dropped)
+  if(cycle_start_request.exchange(false) && MACHINE_COMMANDS && grbl)
+  {
+    Result handled = Result::ERR_UNHANDLED_REQUEST;
+    IPage* cp = CurrentPage();
+    if((cp != nullptr) && (cp == cycle_start_page) && (gc.GetState() == GrblComm::IDLE))
+    {
+      handled = cp->ProcessCallback(&left_btn);
+    }
+    if(handled == Result::ERR_UNHANDLED_REQUEST)
+    {
+      (void)gc.Run();
+    }
+  }
+
   IPage* p = CurrentPage();
   if(p != nullptr) (void)p->TimerExpired(TIMER_PERIOD_MS);
+}
+
+// *****************************************************************************
+// ***   Public: RequestCycleStart   *******************************************
+// *****************************************************************************
+void Frame::RequestCycleStart(void)
+{
+  cycle_start_request.store(true);
 }
 
 // *****************************************************************************
