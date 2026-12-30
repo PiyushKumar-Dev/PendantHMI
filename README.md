@@ -77,7 +77,7 @@ within a second. Each change is one flash write. Use **Transport: Framed** for t
 framed plugin (the same as `f` in the serial monitor).
 
 **Panel test**: a bench screen, not the operator UI: link state box (green OK, orange input fault, red lost, grey no
-panel), the 12 buttons (green = active, B0 E-stop red = active), the five selector positions (`--` =
+panel), the 19 buttons (green = active, B0 E-stop red = active; the third row B12-B18 is the pendant buttons P1-P7), the five selector positions (`--` =
 invalid), the handwheel count and the link counters. Touch anywhere: a blue dot follows the finger and
 the coordinates are shown. While the link is down no input is shown as active.
 
@@ -92,11 +92,11 @@ At start the PSRAM size, the PCA9557 start sequence result, an I2C scan (expecte
 (`settings: OK, transport: plain, grbl: link off (send g)`). Then once a second:
 
 ```
-PANEL OK   frames 1234 | btn B11..B0 000000000001 | axis 1 mode 3 feed 5 step 2 spindle 9 | mpg 120 | flags 0x00 | lost 0 crc 0 rd_err 0 | touches 3 last 412,240 | grbl: link off (send g) | -
+PANEL OK   frames 1234 | btn B11..B0 000000000001 P7..P1 0000000 | axis 1 mode 3 feed 5 step 2 spindle 9 | mpg 120 | flags 0x00 | lost 0 crc 0 rd_err 0 | touches 3 last 412,240 | grbl: link off (send g) | -
 ```
 
 - `PANEL OK` / `PANEL LOST`: link state (same rules as the 3.5" pendant).
-- `btn`: B11 on the left, B0 (E-stop, 1 = active) on the right.
+- `btn`: B11 on the left, B0 (E-stop, 1 = active) on the right; then the pendant buttons P7 ... P1.
 - `--` for a selector: invalid position (between positions, or the MCP23017 not readable).
 - `flags`: 0x01 starting, 0x02 input fault.
 - `touches`: touches since start and the last touch point.

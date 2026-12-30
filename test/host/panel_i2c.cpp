@@ -91,7 +91,7 @@ static uint32_t BusRead(void* ctx, uint8_t* buf, uint32_t len)
 // *****************************************************************************
 static void RandomInputs(panel_status_t* s)
 {
-  s->buttons = (uint16_t)(Rand(1u << PANEL_BTN_COUNT) & PANEL_BUTTONS_MASK);
+  s->buttons = Rand(1u << PANEL_BTN_COUNT) & PANEL_BUTTONS_MASK;
   for(uint32_t i = 0u; i < PANEL_SEL_COUNT; i++)
   {
     s->sel[i] = (uint8_t)(1u + Rand(panel_sel_positions((uint8_t)i)));

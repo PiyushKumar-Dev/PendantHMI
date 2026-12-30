@@ -32,14 +32,16 @@ static constexpr uint32_t COLOR_TOUCH = 0x29B6F6u;
 
 static constexpr int32_t MARGIN = 16;
 static constexpr int32_t BTN_W = 120;
-static constexpr int32_t BTN_H = 60;
+static constexpr int32_t BTN_H = 44;
 static constexpr int32_t BTN_GAP = 10;
-static constexpr int32_t BTN_Y = 80;
+static constexpr int32_t BTN_Y = 76;
 static constexpr uint32_t BTN_PER_ROW = 6u;
+// Third row: the pendant buttons P1-P7, seven across the same width
+static constexpr int32_t PEND_W = (6 * BTN_W + 5 * BTN_GAP - 6 * BTN_GAP) / 7;
 static constexpr int32_t SEL_W = 144;
-static constexpr int32_t SEL_H = 100;
+static constexpr int32_t SEL_H = 96;
 static constexpr int32_t SEL_GAP = 10;
-static constexpr int32_t SEL_Y = 230;
+static constexpr int32_t SEL_Y = 244;
 static constexpr int32_t INFO_Y = 350;
 static constexpr int32_t TOUCH_DOT = 30;
 
@@ -47,7 +49,8 @@ static constexpr int32_t TOUCH_DOT = 30;
 static const char* const BTN_NAMES[PANEL_BTN_COUNT] =
 {
   "B0\nE-STOP", "B1\nRESET", "B2\nOPT STOP", "B3\nBLOCK DEL", "B4\nRAPID", "B5\nJOG +",
-  "B6\nJOG -", "B7\nCYCLE START", "B8\nFEED HOLD", "B9\nCOOLANT", "B10\nTOOL DECL", "B11\nLUBE"
+  "B6\nJOG -", "B7\nCYCLE START", "B8\nFEED HOLD", "B9\nCOOLANT", "B10\nTOOL DECL", "B11\nLUBE",
+  "B12\nP1", "B13\nP2", "B14\nP3", "B15\nP4", "B16\nP5", "B17\nP6", "B18\nP7"
 };
 // Selector names, index = PANEL_SEL_*
 static const char* const SEL_NAMES[PANEL_SEL_COUNT] = {"AXIS", "MODE", "FEED", "RAPID/STEP", "SPINDLE"};
@@ -114,12 +117,20 @@ void PanelScreen::Create(void)
   status.label = MakeLabel(status_box, &lv_font_montserrat_28, COLOR_TEXT);
   lv_obj_center(status.label);
 
-  // Buttons, two rows
+  // Buttons: B0-B11 in two rows, the pendant buttons P1-P7 in the third
   for(uint32_t i = 0u; i < PANEL_BTN_COUNT; i++)
   {
     int32_t x = MARGIN + (int32_t)(i % BTN_PER_ROW) * (BTN_W + BTN_GAP);
     int32_t y = BTN_Y + (int32_t)(i / BTN_PER_ROW) * (BTN_H + BTN_GAP);
-    btn_box[i] = MakeBox(scr, x, y, BTN_W, BTN_H, COLOR_OFF);
+    int32_t w = BTN_W;
+    if(i >= (uint32_t)PANEL_BTN_P1)
+    {
+      uint32_t k = i - (uint32_t)PANEL_BTN_P1;
+      x = MARGIN + (int32_t)k * (PEND_W + BTN_GAP);
+      y = BTN_Y + 2 * (BTN_H + BTN_GAP);
+      w = PEND_W;
+    }
+    btn_box[i] = MakeBox(scr, x, y, w, BTN_H, COLOR_OFF);
     lv_obj_t* name = MakeLabel(btn_box[i], &lv_font_montserrat_14, COLOR_TEXT);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(name, BTN_NAMES[i]);

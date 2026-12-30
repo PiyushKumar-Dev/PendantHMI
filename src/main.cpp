@@ -24,7 +24,7 @@
 //   Panel test(Ui/PanelScreen): the link state, buttons, selectors,
 //    handwheel and counters; a dot follows the finger.
 //  Serial monitor: 115200 baud on the USB-C port. Once a second one line:
-//   link state, frames, buttons B11..B0, selector positions, handwheel count,
+//   link state, frames, buttons B11..B0 and P7..P1, selector positions, handwheel count,
 //   flags, error counters, the touch point, the grblHAL state and the panel
 //   message. Commands(one letter):
 //    s  scan the I2C bus again
@@ -251,13 +251,21 @@ static void PrintState(void)
   const PanelI2cReader::Stats& r = panel_stats;
   char msg[PanelCtrl::MSG_LEN + 1u];
   PanelTask::GetInstance().GetMessage(msg, sizeof(msg));
-  char btn[PANEL_BTN_COUNT + 1u];
-  for(uint32_t i = 0u; i < PANEL_BTN_COUNT; i++)
+  // Panel buttons B11 first, like a binary number, then the pendant buttons P7 first
+  static constexpr uint32_t PANEL_CNT = PANEL_BTN_P1;
+  static constexpr uint32_t PEND_CNT = PANEL_BTN_COUNT - PANEL_BTN_P1;
+  char btn[PANEL_CNT + 1u];
+  char pend[PEND_CNT + 1u];
+  for(uint32_t i = 0u; i < PANEL_CNT; i++)
   {
-    // B11 first, like a binary number
-    btn[i] = ((s.latest.buttons >> (PANEL_BTN_COUNT - 1u - i)) & 1u) ? '1' : '0';
+    btn[i] = ((s.latest.buttons >> (PANEL_CNT - 1u - i)) & 1u) ? '1' : '0';
   }
-  btn[PANEL_BTN_COUNT] = '\0';
+  btn[PANEL_CNT] = '\0';
+  for(uint32_t i = 0u; i < PEND_CNT; i++)
+  {
+    pend[i] = ((s.latest.buttons >> (PANEL_BTN_COUNT - 1u - i)) & 1u) ? '1' : '0';
+  }
+  pend[PEND_CNT] = '\0';
   char sel[PANEL_SEL_COUNT][4];
   for(uint32_t i = 0u; i < PANEL_SEL_COUNT; i++)
   {
@@ -266,9 +274,9 @@ static void PrintState(void)
   }
   char line[320];
   snprintf(line, sizeof(line),
-           "%-10s frames %lu | btn B11..B0 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
+           "%-10s frames %lu | btn B11..B0 %s P7..P1 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
            " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s",
-           PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, sel[PANEL_SEL_AXIS],
+           PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, pend, sel[PANEL_SEL_AXIS],
            sel[PANEL_SEL_MODE], sel[PANEL_SEL_FEED], sel[PANEL_SEL_RAPID_STEP], sel[PANEL_SEL_SPINDLE],
            (long)s.latest.mpg_count, (unsigned)s.latest.flags, (unsigned long)s.link_losses,
            (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors, (unsigned long)touch_count,
