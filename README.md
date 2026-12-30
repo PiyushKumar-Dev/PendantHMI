@@ -7,15 +7,14 @@ BlackPill, read over I2C (pin map P5).
 **Status: panel logic and grblHAL link (bench).** This version reads the operator panel over I2C and
 runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter to GrblComm), in a
 task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
-USB serial port. The first operator screen (Machine: positions, state, the panel buttons as indicators) is
-in; the 7" screen shows the state only, machine inputs come from the operator panel (owner's team,
-2026-12-30). The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
+USB serial port. The operator UI is being ported from the 3.5" pendant, every screen with all its
+functions plus I/O status pages (owner, 2026-12-31; plan and progress: "Screens port" below). Phase 0
+is in: the frame (page header, status box, soft buttons, message box, value box, menu) and the 7
+pendant buttons P1-P7 working as the 3.5" buttons; the pages are stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
 controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing.
 Panel protocol VER 2 (19 buttons, with the pendant buttons P1-P7): needs PanelMCU 0.2. The SD card is
-mounted read only and listed with `d`. Program Sender and the other operator screens wait for the
-owner's team to decide which screens the 7" gets (it shows the state only). What this version can't
-do: `../SmartPendant/docs/LIMITATIONS.md` section 4a.
+mounted read only and listed with `d`. What this version can't do: `../SmartPendant/docs/LIMITATIONS.md` section 4a.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
 example (github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480, `example/V3.0/Arduino`), see
@@ -69,10 +68,27 @@ test/host/run.sh                         # host tests (Linux/WSL, needs ../Panel
 
 ## What the display shows
 
-Three screens; the buttons at the top right switch between them (Machine: SETUP, TEST; the others:
-MACHINE).
+**Operator UI** (shown at start, `src/Ui/Frame.*`), the layout of the 3.5" pendant on 800 x 480:
+- **header**: the page name between `<` and `>`. `<`/`>` (or Side Left Up P3 / Side Right Up P5)
+  move one page, no wrap; a tap on the name opens the list of pages. Pages: MPG, OVERRIDE, POWER
+  FEED, ROTARY TABLE (not on a lathe), GCODE SENDER, GCODE GENERATOR, PROBE (mill only), SETTINGS,
+  then I/O. Until the controller reports its mode of operation, ROTARY TABLE is shown and PROBE is not
+  (as on the 3.5" pendant).
+- **status box**: the controller state (`OFF` until `g`), its status or the panel message (`grblHAL
+  link off (send g)` until `g`), the panel link or mode on the top line (yellow; green while UP with
+  real inputs), the controller's pins (red), and the **MPG** button (USR, P7).
+- **soft buttons** (Face Left P1, Face Right P2, or touch): the page's, else Run/Hold and
+  Stop/Reset/Unlock. **Phase 0: the frame sends nothing to the controller** (Run/Hold,
+  Stop/Reset/Unlock and MPG show and press but do nothing); they come on with the jog page (phase 1).
+- after an NVM error at start: the NVM ERROR message on the SETTINGS page, as on the 3.5" pendant.
+- each page not ported yet shows its name, its phase, the last pendant button event and the knob
+  count. The **I/O** page also has a bench menu: message box test, value box tests (number, list),
+  and the bench screens below (Machine, Panel test, link Settings).
 
-**Machine** (shown at start):
+The bench screens (from the I/O page menu): Machine (SETUP, PAGES back to the operator UI), Settings
+and Panel test (MACHINE).
+
+**Machine**:
 - header: controller state (grey `OFF` until `g`, green Idle, blue Run/Jog/Home, orange
   Hold/Door/Tool, red Alarm) and the panel link (`E-STOP` in red while the panel E-stop is pressed);
 - left: the axis positions as the controller reports them, units and control, the overrides, the
@@ -99,6 +115,50 @@ the coordinates are shown. While the link is down no input is shown as active.
 If the screen stays dark, the serial monitor still works: it prints `Display: on` or the reason the
 display did not start. After `Display: on` it prints `LVGL memory: ... used`; above about 85 % the
 screens need a bigger `LV_MEM_SIZE` (`include/lv_conf.h`, 128 kB).
+
+## Screens port
+
+Owner, 2026-12-31: every screen of the 3.5" pendant with all its functions, plus one or two pages for
+the state of the inputs and outputs; the 7 pendant buttons do what they do on the 3.5" pendant. Plan
+agreed 2026-12-31, one phase at a time (each: 0 warnings, host tests, TEST_PLAN steps, a new image):
+
+| Phase | What | State |
+|---|---|---|
+| 0 | Frame: page header, status box, soft buttons, message box, value box, menu; pendant buttons P1-P7; handwheel as the UI knob | **done** |
+| 1 | MPG page (DirectControl): jog/DRO, the screen's wheel claim; frame commands on | |
+| 2 | GCODE SENDER (Program Sender) with the SD card | |
+| 3 | OVERRIDE, POWER FEED | |
+| 4 | SETTINGS (General, MPG, Probe, Info) | |
+| 5 | PROBE (its logic moved to a host-tested class first) | |
+| 6 | GCODE GENERATOR (scripts in /Scripts) | |
+| 7 | ROTARY TABLE (mill) | |
+| 8 | I/O pages: panel inputs B0-B18, selectors, handwheel, the controller's `Pn:` signals; outputs (spindle, coolant, Lube/Declamp, state). The bench Machine and Panel test screens merge into them | |
+
+Pendant buttons (owner and sir, 2026-12-31; `src/Ui/Keys.h`):
+
+| Panel | BlackPill | 3.5" button | Does |
+|---|---|---|---|
+| P1 | PA7 | Face Left | left soft button (Run/Hold, Ok, Select, Continue) |
+| P2 | PB0 | Face Right | right soft button (Stop/Reset/Unlock, Cancel) |
+| P3 | PB1 | Side Left Up | previous page |
+| P4 | PA15 | Side Left Down | previous tab (Probe, Settings) |
+| P5 | PB4 | Side Right Up | next page |
+| P6 | PB5 | Side Right Down | next tab (Probe, Settings) |
+| P7 | PA9 | USR | MPG button: take/release control |
+
+How the buttons are read (`Keys`): a press is a press counter that advanced in the confirmed view
+(two frames agree), a release is the level low there; several presses between two reads give a press
+and a release each, at most 4. While the panel link is not UP, or the panel still settles after a
+reset, no button event is given and a held button is released without action; after that the
+counters are taken as they are (a held button needs a new press). An input fault (the missing
+MCP23017) does not stop the buttons: they are BlackPill pins, and Face Right is a stop; PanelCtrl
+still blocks panel motion on a fault. Events go to the newest
+handler that registered for the button, as the 3.5" InputDrv does (a message or value box takes all
+buttons, a menu takes Face Left/Right). The knob is PanelCtrl's knob count (whole detents, only with
+the panel UP and a valid Mode selector other than MPG, and only after `g`); knob clicks never move
+the machine. Touch does what the buttons do; on the 7" a tap on a menu row also selects it (the
+3.5" rows can't be touched). The value box is the 3.5" one: scale 1/10/100, - and +, knob, Ok/Cancel
+(no number keyboard).
 
 ## What the serial monitor shows
 
@@ -135,7 +195,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), screens (`Ui/`), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -156,7 +216,8 @@ ESP32 port notes:
   (pin and command) and "command" both send it.
 - **Panel task** (`src/Port/PanelTask.*`): SmartPendant's PanelLink task with I2C in place of the
   UART. Every 5 ms the panel read, every 10 ms PanelCtrl, every second the panel settings. PanelCtrl
-  runs only once the grblHAL link is started. No screen claims the handwheel yet.
+  runs only once the grblHAL link is started. No screen claims the handwheel yet. It publishes
+  PanelCtrl's knob count (`GetKnob()`) for the UI.
 - **Machine adapter** (`src/Port/PanelMachine.*`): SmartPendant's `PanelMachine` without its screen
   parts: no Program Sender yet (never "program running"), Cycle Start is the real-time cycle start.
 - **I2C bus**: the panel task (core 0) and the touch reads (core 1) share Wire. Wire's own lock
@@ -211,7 +272,11 @@ Pins: `src/Port/MachineLink.h`.
   reader;
 - the settings storage: the ESP32 `Eeprom24` over a simulated NVS (page boundaries, erased reads,
   errors), then the unchanged `NVM.cpp` over it (first start, changes surviving a restart, a failed
-  write, power lost before the commit, a read error at start).
+  write, power lost before the commit, a read error at start);
+- the pendant buttons (`src/Ui/Keys.*`): the map, presses only from the confirmed view, quick and
+  multiple clicks, the click limit, the counter wrap, the other panel buttons ignored, cancel on a
+  lost link, a new link generation and a settling panel (not on an input fault), and a random test against
+  a model of the buttons (seeds 1, 2, 3, 7, 42, 99).
 
 The shared logic is tested by SmartPendant's own host tests (`python3 Tests/host/run.py` there).
 

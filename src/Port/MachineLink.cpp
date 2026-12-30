@@ -167,3 +167,11 @@ const char* MachineLink::GetGrblText(void)
   }
   return text;
 }
+
+// *****************************************************************************
+// ***   Public: GetNvmResult   ************************************************
+// *****************************************************************************
+Result MachineLink::GetNvmResult(void)
+{
+  return nvm_init.IsGood() ? nvm_read : nvm_init;
+}

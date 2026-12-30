@@ -82,6 +82,8 @@ Result PanelTask::TimerExpired(uint32_t missed_cnt)
     {
       const char* msg = ctrl.GetMessage();
       (void)snprintf(message, sizeof(message), "%s", (msg != nullptr) ? msg : "");
+      knob_count = ctrl.GetKnobCount();
+      knob_valid = true;
     }
     (void)mutex.Release();
   }
@@ -171,4 +173,20 @@ uint32_t PanelTask::ReadPanel(void* ctx, uint8_t* buf, uint32_t len)
   }
   Crowpanel7::BusUnlock();
   return got;
+}
+
+// *****************************************************************************
+// ***   Public: GetKnob   *****************************************************
+// *****************************************************************************
+bool PanelTask::GetKnob(int32_t& count)
+{
+  bool valid = false;
+  count = 0;
+  if(mutex.Lock() == Result::RESULT_OK)
+  {
+    count = knob_count;
+    valid = knob_valid;
+    (void)mutex.Release();
+  }
+  return valid;
 }

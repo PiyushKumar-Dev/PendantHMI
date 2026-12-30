@@ -44,6 +44,7 @@
 // ***   Includes   ************************************************************
 // *****************************************************************************
 #include <stdint.h>
+#include "Port/PendantLogic.h"
 
 // *****************************************************************************
 // ***   MachineLink Class   ***************************************************
@@ -105,6 +106,12 @@ class MachineLink
     // ***   Public: GetNvmText - result of reading the settings   ***********
     // *************************************************************************
     static const char* GetNvmText(void);
+
+    // *************************************************************************
+    // ***   Public: GetNvmResult - storage or read result of the settings   **
+    // *************************************************************************
+    // As SmartPendant's nvm_result: ERR_INVALID_DATA - defaults written.
+    static Result GetNvmResult(void);
 
     // *************************************************************************
     // ***   Public: GetGrblText - link and machine state for the screen   ***

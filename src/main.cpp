@@ -16,10 +16,13 @@
 //  (PanelCtrl). Nothing goes to the grblHAL controller until the owner sends
 //  'g': the panel inputs do nothing before that.
 //
-//  Display, three screens(buttons in the header switch):
-//   Machine(Ui/MachineScreen, shown at start): positions, controller and
-//    panel state and the panel buttons as indicators. It shows the state
-//    only: machine inputs come from the operator panel.
+//  Display: the operator UI(Ui/Frame, shown at start), the 3.5" pendant's
+//   pages being ported one phase at a time(README "Screens port"); the
+//   pendant buttons P1-P7 work as the 3.5" buttons(Ui/Keys). Phase 0: the
+//   pages are stand-ins(Ui/PlaceholderPage); the I/O page has a bench menu
+//   for the message box, the value box and the bench screens:
+//   Machine(Ui/MachineScreen): positions, controller and panel state and
+//    the panel buttons as indicators.
 //   Settings(Ui/SettingsScreen): grblHAL link and operator panel settings.
 //   Panel test(Ui/PanelScreen): the link state, buttons, selectors,
 //    handwheel and counters; a dot follows the finger.
@@ -50,6 +53,8 @@
 #include "Ui/PanelScreen.h"
 #include "Ui/MachineScreen.h"
 #include "Ui/SettingsScreen.h"
+#include "Ui/Frame.h"
+#include "Ui/PlaceholderPage.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -63,7 +68,9 @@ static constexpr uint16_t I2C_TIMEOUT_MS = 20u;
 // Status line period
 static constexpr uint32_t PRINT_MS = 1000u;
 // Screen update period
-static constexpr uint32_t SCREEN_MS = 100u;
+static constexpr uint32_t SCREEN_MS = Frame::TIMER_PERIOD_MS;
+// Pendant buttons and knob are read this often
+static constexpr uint32_t INPUT_MS = 20u;
 // LVGL draws into this many lines at a time(internal RAM), then copies them
 // into the frame buffer in PSRAM
 static constexpr uint32_t DRAW_LINES = 40u;
@@ -75,11 +82,23 @@ static constexpr uint32_t DRAW_BUF_SIZE = (uint32_t)Crowpanel7::WIDTH * DRAW_LIN
 static PanelScreen screen;
 static MachineScreen machine;
 static SettingsScreen settings;
+// Pages of the operator UI: the 3.5" pendant's, in its order, and the phase
+// of the screens port that ports each(README "Screens port")
+static PlaceholderPage page_mpg("MPG", 1u);
+static PlaceholderPage page_override("OVERRIDE", 3u);
+static PlaceholderPage page_power_feed("POWER FEED", 3u);
+static PlaceholderPage page_rotary("ROTARY TABLE", 7u);
+static PlaceholderPage page_sender("GCODE SENDER", 2u);
+static PlaceholderPage page_generator("GCODE GENERATOR", 6u);
+static PlaceholderPage page_probe("PROBE", 5u);
+static PlaceholderPage page_settings("SETTINGS", 4u);
+static PlaceholderPage page_io("I/O", 8u);
 // Copies of the PanelTask state, made by the loop task
 static PanelLinkCore::Snapshot panel_state = {};
 static PanelI2cReader::Stats panel_stats = {};
 static uint32_t print_ms = 0u;
 static uint32_t screen_ms = 0u;
+static uint32_t input_ms = 0u;
 // The display started: LVGL runs
 static bool display_ok = false;
 // Last touch point, read by LVGL's input timer
@@ -195,10 +214,26 @@ static bool StartDisplay(void)
   settings.Create();
   AddSwitch(panel_scr, 380, 8, 140, 56, "MACHINE", machine.GetScreen());
   AddSwitch(machine.GetScreen(), 552, 6, 110, 48, "SETUP", settings.GetScreen());
-  AddSwitch(machine.GetScreen(), 674, 6, 110, 48, "TEST", panel_scr);
   AddSwitch(settings.GetScreen(), 644, 6, 140, 48, "MACHINE", machine.GetScreen());
   UpdateMachine();
-  lv_screen_load(machine.GetScreen());
+  // Operator UI: the 3.5" pages(Rotary Table not on a lathe, Probe on a mill
+  // only), then the I/O page of the 7" system
+  Frame& frame = Frame::GetInstance();
+  page_io.SetBench(machine.GetScreen(), panel_scr, settings.GetScreen());
+  frame.AddPage(&page_mpg, Frame::PM_ALL);
+  frame.AddPage(&page_override, Frame::PM_ALL);
+  frame.AddPage(&page_power_feed, Frame::PM_ALL);
+  frame.AddPage(&page_rotary, Frame::PM_ALL & ~Frame::PM_LATHE);
+  frame.AddPage(&page_sender, Frame::PM_ALL);
+  frame.AddPage(&page_generator, Frame::PM_ALL);
+  frame.AddPage(&page_probe, Frame::PM_MILL);
+  frame.AddPage(&page_settings, Frame::PM_ALL, true);
+  frame.AddPage(&page_io, Frame::PM_ALL);
+  frame.Create();
+  // Back from the bench screens
+  AddSwitch(machine.GetScreen(), 674, 6, 110, 48, "PAGES", frame.GetScreen());
+  frame.TimerExpired(panel_state);
+  lv_screen_load(frame.GetScreen());
   // Draw the first frame before the backlight comes on: no garbage flash
   lv_refr_now(disp);
   Crowpanel7::BacklightOn();
@@ -371,6 +406,16 @@ void loop(void)
       screen.ShowTouch(touch_down, touch_x, touch_y);
       UpdateMachine();
       if(lv_screen_active() == settings.GetScreen()) settings.Update();
+      Frame::GetInstance().TimerExpired(panel_state);
+    }
+    // Pendant buttons and knob: always read, so no press is replayed later
+    if((uint32_t)(now - input_ms) >= INPUT_MS)
+    {
+      input_ms = now;
+      PanelTask::GetInstance().GetState(panel_state, panel_stats);
+      int32_t knob = 0;
+      bool knob_valid = PanelTask::GetInstance().GetKnob(knob);
+      Frame::GetInstance().Process(panel_state, knob, knob_valid);
     }
     (void)lv_timer_handler();
   }

@@ -36,3 +36,10 @@ ${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -Wno-deprecated-copy 
   "$ROOT/lib/DevCore/Libraries/Eeprom24.cpp" "$ROOT/test/host/eeprom_nvs.cpp" \
   "$NVS/NVM.o" "$NVS/Crc32.o" -o "$NVS/eeprom_nvs"
 "$NVS/eeprom_nvs"
+
+
+# Pendant buttons P1-P7 as the 3.5" pendant's button events(src/Ui/Keys),
+# with a few seeds
+${CXX:-g++} -std=c++17 $SAN $WARN -I "$ROOT/src/Ui" -I "$ROOT/lib/PendantLogic" \
+  "$ROOT/src/Ui/Keys.cpp" "$ROOT/test/host/keys.cpp" -o "$OUT/keys"
+for seed in 1 2 3 7 42 99; do "$OUT/keys" $seed; done

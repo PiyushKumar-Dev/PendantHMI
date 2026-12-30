@@ -67,6 +67,13 @@ class PanelTask : public AppTask
     // *************************************************************************
     void GetMessage(char* out, uint32_t size);
 
+    // *************************************************************************
+    // ***   Public: GetKnob - the handwheel as the UI knob   ******************
+    // *************************************************************************
+    // PanelCtrl::GetKnobCount()(cumulative whole detents). False while
+    // PanelCtrl doesn't run(before the grblHAL link): no knob then.
+    bool GetKnob(int32_t& count);
+
   private:
     // Task timer period: the reader's poll period
     static constexpr uint32_t TASK_TIMER_PERIOD_MS = PanelI2cReader::POLL_MS;
@@ -83,7 +90,10 @@ class PanelTask : public AppTask
     PanelLinkCore::Snapshot snapshot = {};
     PanelI2cReader::Stats stats = {};
     char message[PanelCtrl::MSG_LEN + 1u] = {0};
-    // Protects snapshot, stats and message
+    // PanelCtrl's knob count, valid once PanelCtrl ran
+    int32_t knob_count = 0;
+    bool knob_valid = false;
+    // Protects snapshot, stats, message and the knob
     RtosMutex mutex;
     // Time of the last PanelCtrl run
     uint32_t ctrl_ms = 0u;

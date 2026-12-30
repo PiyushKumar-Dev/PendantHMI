@@ -21,8 +21,11 @@ ESP32-S3 firmware of the 7" pendant (ELECROW CrowPanel DIS08070H). See README.md
 - grblHAL UART: Option B (README), IO18 TX / IO38 RX. The link starts only on the owner's `g`
   command (`MachineLink::StartGrbl()`): never start it from boot code or a timer, and never let the
   panel logic run before it. Board I2C users hold `Crowpanel7::BusLock()` for the whole transaction.
-- The 7" screens show the state only (owner's team, 2026-12-30): machine inputs come only from the
-  operator panel. Never add a touch control that sends anything to the controller or into PanelCtrl.
+- Screens (owner, 2026-12-31, replaces "state only"): every screen of the 3.5" pendant with all its
+  functions, ported to LVGL one phase at a time (plan: README "Screens port"), plus I/O status screens.
+  Keep each screen's behaviour and its safety checks; move logic out of a screen into a non-UI class
+  with host tests before porting it. The 7 pendant buttons P1-P7 do what the 3.5" buttons do
+  (`src/Ui/Keys.h` has the map). Never decide a behaviour the 3.5" pendant or the owner doesn't give.
 - Code style as in ../SmartPendant/CLAUDE.md: `// ***` banner before every function, `u` suffixes,
   uint32_t statistics counters, `new(std::nothrow)`.
 - No Claude co-author line in commits. Push only when the owner asks.
