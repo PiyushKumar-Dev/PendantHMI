@@ -11,8 +11,11 @@ USB serial port. The first operator screen (Machine: positions, state, the panel
 in; the 7" screen shows the state only, machine inputs come from the operator panel (owner's team,
 2026-12-30). The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
-controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing. Program sender and the other operator screens follow phase by phase, as
-in the ESP32 spec document.
+controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing.
+Panel protocol VER 2 (19 buttons, with the pendant buttons P1-P7): needs PanelMCU 0.2. The SD card is
+mounted read only and listed with `d`. Program Sender and the other operator screens wait for the
+owner's team to decide which screens the 7" gets (it shows the state only). What this version can't
+do: `../SmartPendant/docs/LIMITATIONS.md` section 4a.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
 example (github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480, `example/V3.0/Arduino`), see
@@ -42,15 +45,27 @@ touch controller). Confirm IO19/IO20 on the schematic of the board revision.
 
 ## Build
 
-PlatformIO with the Arduino framework (VS Code PlatformIO extension, or the CLI):
+From nothing to a flashed board (details and the panel firmware: `../SmartPendant/docs/BUILD_FLASH.md`
+sections 2.1, 7 and 8):
+
+1. Clone the three repositories side by side: `SmartPendant/`, `PanelMCU/`, `PendantHMI/`.
+2. Install PlatformIO (VS Code extension, or `pip install platformio` in a venv; `tools/build.sh`
+   expects `/opt/pio`, set `PIO` for another path). The first build downloads espressif32 9.0.0 and
+   LVGL 9.1.0 (`platformio.ini` pins the versions).
+3. Build and check:
 
 ```
-pio run                  # .pio/build/crowpanel7/firmware.bin
-pio run -t upload        # flash over the USB-C port
-pio device monitor       # serial monitor, 115200 baud
+tools/build.sh                           # or: pio run. "warnings in src/: 0" is required
+test/host/run.sh                         # host tests (Linux/WSL, needs ../PanelMCU)
+../SmartPendant/tools/check_shared.sh    # lib/PendantLogic identical to SmartPendant
 ```
 
-In WSL: `tools/build.sh` (PlatformIO in `/opt/pio`).
+4. Flash over the board's USB-C port: `pio run -t upload`, or merge the three images into one file
+   and write it at 0x0 (BUILD_FLASH.md section 2.1 and 7).
+5. Serial monitor at 115200 baud (`pio device monitor`), press RESET: the lines of "What the serial
+   monitor shows" below.
+6. Flash the panel BlackPill with PanelMCU 0.2, pin map P5 (`-DPANEL_PINMAP_P5=ON`), and wire it as
+   below.
 
 ## What the display shows
 
