@@ -2,7 +2,7 @@
 //  @file MachineScreen.h
 //
 //  @details Machine screen: position display(DRO), controller and panel
-//           state, touch buttons for the panel functions, header
+//           state, header
 //
 //  @section LICENSE
 //
@@ -10,22 +10,14 @@
 //
 //******************************************************************************
 //
-//  The first operator screen of the 7" pendant. Left: the axis positions as
-//  the controller reports them(work or machine coordinates, `$10`), the
-//  overrides and the panel message. Right: touch buttons for the panel
-//  functions(Port/TouchInput.h has the rules):
-//   FEED HOLD, RESET   always, once the grblHAL link runs
-//   CYCLE START        asks to confirm
-//   JOG -, JOG +       move only while held, axis and mode from the panel
-//                      selectors(as the panel buttons)
-//   RAPID, LUBE, TOOL DECL  held
-//   COOLANT, OPT STOP, BLOCK DEL  a tap flips the switch
-//  Every button but the two stops is greyed out while the panel link isn't
-//  UP: without it the E-stop state is unknown. E-stop has no touch button.
-//
-//  Presses come from LVGL events; held levels are read from the buttons'
-//  pressed state every loop(PollTouch()), so a finger that slides off, a
-//  touch that is lost and a screen that isn't shown release them.
+//  The first operator screen of the 7" pendant. It only shows the state: the
+//  inputs come from the operator panel(owner's team 2026-12-30: "the 7 inch
+//  panel should only show the status, the inputs should be from the hardware
+//  panel"). Left: the axis positions as the controller reports them(work or
+//  machine coordinates, `$10`), the overrides, the panel selectors and the
+//  panel message. Right: one indicator per panel button, lit while it is
+//  pressed; the switches(Coolant, Opt Stop, Block Del) show the controller's
+//  ON/OFF.
 //
 //******************************************************************************
 
@@ -37,7 +29,6 @@
 // *****************************************************************************
 #include <lvgl.h>
 #include "PanelLinkCore.h"
-#include "Port/TouchInput.h"
 
 // *****************************************************************************
 // ***   MachineScreen Class   *************************************************
@@ -56,20 +47,10 @@ class MachineScreen
     inline lv_obj_t* GetScreen(void) const {return scr;}
 
     // *************************************************************************
-    // ***   Public: Update - positions, state, which buttons work   ***********
+    // ***   Public: Update - positions, state, panel buttons   ****************
     // *************************************************************************
     // grbl: the grblHAL link runs. msg: PanelCtrl's message, "" if none.
-    void Update(const PanelLinkCore::Snapshot& s, bool grbl, const char* msg, uint16_t toggled);
-
-    // *************************************************************************
-    // ***   Public: PollTouch - held levels into touch, every loop   **********
-    // *************************************************************************
-    void PollTouch(void);
-
-    // *************************************************************************
-    // ***   Public: GetTouch - the touch state for the panel task   ***********
-    // *************************************************************************
-    inline const TouchInput::State& GetTouch(void) const {return touch.Get();}
+    void Update(const PanelLinkCore::Snapshot& s, bool grbl, const char* msg);
 
   private:
     // Text of a label as last set: set again only when it changes
@@ -81,18 +62,17 @@ class MachineScreen
     };
     // Axis rows of the position display(GrblComm's AXIS_CNT)
     static constexpr uint32_t AXIS_ROWS = 6u;
-    // Touch buttons
-    struct Button
+    // Panel button indicators
+    struct Lamp
     {
       uint32_t bit;        // PANEL_BTN_*
       const char* name;
-      uint32_t color;
-      lv_obj_t* obj;
+      uint32_t on_color;   // colour while pressed or ON
+      lv_obj_t* box;
+      uint32_t color;      // colour shown
       Text text;
     };
-    static constexpr uint32_t BUTTONS = 11u;
-    // The confirmation closes by itself after this
-    static constexpr uint32_t CONFIRM_MS = 10000u;
+    static constexpr uint32_t LAMPS = 11u;
 
     lv_obj_t* scr = nullptr;
     lv_obj_t* state_box = nullptr;
@@ -108,14 +88,7 @@ class MachineScreen
     Text info = {};
     Text panel = {};
     Text message = {};
-    Button btn[BUTTONS] = {};
-    // Cycle Start confirmation
-    lv_obj_t* confirm = nullptr;
-    uint32_t confirm_ms = 0u;
-    // Buttons that work now
-    bool starts_ok = false;
-    bool stops_ok = false;
-    TouchInput touch;
+    Lamp lamp[LAMPS] = {};
 
     // *************************************************************************
     // ***   Private: helpers   ************************************************
@@ -124,18 +97,6 @@ class MachineScreen
     static lv_obj_t* MakeLabel(lv_obj_t* parent, const lv_font_t* font, uint32_t color);
     static lv_obj_t* MakeBox(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);
     static void SetBoxColor(lv_obj_t* box, uint32_t& shown, uint32_t color);
-    lv_obj_t* MakeButton(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, Button& b);
-    void ShowConfirm(bool show);
-
-    // *************************************************************************
-    // ***   Private: OnButton - LVGL event of a touch button   ****************
-    // *************************************************************************
-    static void OnButton(lv_event_t* e);
-
-    // *************************************************************************
-    // ***   Private: OnConfirm - Yes or No of the confirmation   **************
-    // *************************************************************************
-    static void OnConfirm(lv_event_t* e);
 };
 
 #endif

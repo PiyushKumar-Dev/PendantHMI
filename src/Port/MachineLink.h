@@ -31,7 +31,9 @@
 //    amplifier U11 LRCLK: while fitted both pads are IO18, the wire goes on
 //    either. The amplifier stays and only sees the UART signal(no sound).
 //   GND: J7 pin 4.
-//  Serial 3.3 V on both sides.
+//  Controller(owner's team 2026-12-30): Teensy 4.1 on the T41U5XBE, 3-pin
+//  "Serial" header: IO18 TX to Teensy pin 0(RX), IO38 RX from Teensy pin 1
+//  (TX), GND to GND. Serial 3.3 V on both sides.
 //
 //******************************************************************************
 

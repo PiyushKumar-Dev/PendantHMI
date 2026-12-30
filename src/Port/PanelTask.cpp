@@ -68,24 +68,9 @@ Result PanelTask::TimerExpired(uint32_t missed_cnt)
   if(run_ctrl)
   {
     ctrl_ms = now_ms;
-    // The touch buttons into a copy of the panel state
-    TouchInput::State t = {};
-    bool fresh = false;
-    if(mutex.Lock() == Result::RESULT_OK)
-    {
-      t = touch;
-      fresh = have_touch && ((uint32_t)(now_ms - touch_ms) < TouchInput::STALE_MS);
-      (void)mutex.Release();
-    }
-    if(!fresh && ((t.held & TouchInput::HOLD_MASK) != 0u)) touch_stale++;
-    PanelLinkCore::Snapshot s = core.Get();
-    TouchMerge::Direct direct = merge.Apply(s, t, fresh, s.up && enabled);
-    // Link down: PanelCtrl sends nothing, the touch stops go out from here
-    if(direct.reset) machine.Reset();
-    if(direct.hold) machine.Realtime(IPanelMachine::CMD_FEED_HOLD);
     // No screen claims the handwheel yet: it is PanelCtrl's alone
     ctrl.SetScreenClaim(false);
-    ctrl.Run(s, machine, now_ms);
+    ctrl.Run(core.Get(), machine, now_ms);
   }
 
   // Publish
@@ -139,21 +124,6 @@ void PanelTask::GetMessage(char* out, uint32_t size)
 }
 
 // *****************************************************************************
-// ***   Public: SetTouch   ****************************************************
-// *****************************************************************************
-void PanelTask::SetTouch(const TouchInput::State& t)
-{
-  if(mutex.Lock() == Result::RESULT_OK)
-  {
-    touch = t;
-    // Stamped here: the screen task's clock(millis()) isn't RtosTick's
-    touch_ms = RtosTick::GetTimeMs();
-    have_touch = true;
-    (void)mutex.Release();
-  }
-}
-
-// *****************************************************************************
 // ***   Private: LoadConfig   *************************************************
 // *****************************************************************************
 void PanelTask::LoadConfig(void)
@@ -172,7 +142,6 @@ void PanelTask::LoadConfig(void)
   c.enabled = (nvm.GetValue(NVM::PANEL_ENABLE) != 0);
   ctrl.SetConfig(c);
   core.SetTimeout((uint32_t)nvm.GetValue(NVM::PANEL_TIMEOUT_MS));
-  enabled = c.enabled;
 }
 
 // *****************************************************************************

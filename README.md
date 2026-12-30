@@ -7,11 +7,11 @@ BlackPill, read over I2C (pin map P5).
 **Status: panel logic and grblHAL link (bench).** This version reads the operator panel over I2C and
 runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter to GrblComm), in a
 task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
-USB serial port. The first operator screen (Machine: positions, state, touch buttons for the panel
-functions) is in. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
+USB serial port. The first operator screen (Machine: positions, state, the panel buttons as indicators) is
+in; the 7" screen shows the state only, machine inputs come from the operator panel (owner's team,
+2026-12-30). The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
-controller until the owner sends `g` in the serial monitor**; before that the panel inputs and the
-touch buttons do nothing. Program sender and the other operator screens follow phase by phase, as
+controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing. Program sender and the other operator screens follow phase by phase, as
 in the ESP32 spec document.
 
 Board revision: **V3.0** (owner's board). Display, touch and expander values come from Elecrow's V3.0
@@ -62,27 +62,11 @@ MACHINE).
   Hold/Door/Tool, red Alarm) and the panel link (`E-STOP` in red while the panel E-stop is pressed);
 - left: the axis positions as the controller reports them, units and control, the overrides, the
   panel Mode and Axis selectors, and the panel message;
-- right: touch buttons. They do what the panel buttons do, with every panel rule (approved
-  2026-12-28; `src/Port/TouchInput.h`):
-
-| Button | Touch |
-|---|---|
-| E-STOP | **none**: physical only |
-| FEED HOLD, RESET | always (once `g` started the link), also while the panel link is down |
-| CYCLE START | asks "Start the cycle?"; YES starts. The question closes after 10 s. |
-| JOG -, JOG + | Mode selector on Jog, axis from the Axis selector; moves **only while held** |
-| RAPID | held with a jog button: rapid jog, as on the panel |
-| LUBE, TOOL DECL | held, with the panel's limits (Lube idle only, Declamp in Jog mode with the spindle stopped) |
-| COOLANT, OPT STOP, BLOCK DEL | a tap flips the switch; the button shows the controller's ON/OFF |
-
-  - Everything but FEED HOLD and RESET is greyed out while the panel link isn't UP: the screen
-    can't know the E-stop then.
-  - Stop wins: a start pressed in the same 10 ms as a stop (touch or panel) is dropped, and a held
-    touch jog needs a new press after a stop.
-  - A switch has two places, like a staircase light: the panel switch and the touch tap each flip
-    it.
-  - If the screen task doesn't report the touch for 150 ms, held buttons count as released (the
-    jog stops; holding on doesn't restart it, press again).
+- right: one indicator per panel button (FEED HOLD, RESET, CYCLE START, JOG -, JOG +, RAPID,
+  COOLANT, OPT STOP, BLOCK DEL, LUBE, TOOL DECL), lit while the panel button is pressed (newest
+  frame, only while the panel link is UP). COOLANT, OPT STOP and BLOCK DEL show the controller's
+  ON/OFF once its state is known. The indicators can't be tapped: the screen shows the state only,
+  every machine input comes from the operator panel (owner's team, 2026-12-30).
 
 **Settings** (SETUP): the settings of the 3.5" pendant's General tab that the ESP32 uses, same names
 and limits. Tap a row: MPG request, baud rate, transport, Operator panel and Panel takes control go
@@ -118,8 +102,6 @@ PANEL OK   frames 1234 | btn B11..B0 000000000001 | axis 1 mode 3 feed 5 step 2 
 - `touches`: touches since start and the last touch point.
 - Then the grblHAL state (`grbl: link off (send g)` until started, then GrblComm's state name) and
   the panel message (`-` if none).
-- `tdrop`: touch presses dropped (link down, or a stop in the same cycle); `tstale`: panel cycles
-  with a held touch button whose state came late (the screen was busy).
 
 Commands (one letter, no Enter needed):
 
@@ -136,7 +118,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board, screens (`Ui/`), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter, touch buttons) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board, screens (`Ui/`), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -170,11 +152,14 @@ ESP32 port notes:
 Decided 2026-12-28 (Option A, the UART connector, would take the USB serial monitor). From the V3.0
 schematic (`Eagle_SCH&PCB/V3.0` in Elecrow's repository), UART1, 115200 baud, 3.3 V:
 
-| ESP32 board | Net | Controller (T41U5XBE, MPG/DRO serial) |
+| ESP32 board | Net | Controller: Teensy 4.1 on the T41U5XBE, 3-pin "Serial" header |
 |---|---|---|
-| IO38: GPIO_D connector J7 pin 1 | IO38_D | TX |
-| IO18: a pad of R12 | IO18_I2S_LRCLK | RX |
+| IO38 (RX): GPIO_D connector J7 pin 1 | IO38_D | Teensy pin 1 (TX) |
+| IO18 (TX): a pad of R12 | IO18_I2S_LRCLK | Teensy pin 0 (RX) |
 | GND: J7 pin 4 | GND | GND |
+
+Controller pins from the owner's team (2026-12-30): pin 0 RX, pin 1 TX, GND. The Teensy 4.1 is
+3.3 V, the same as the ESP32: no level shifter.
 
 - IO38 is the only free GPIO. **R57 (10K, marked NC) must not be fitted**: it would join IO38 to the
   touch INT line. Check on the board before wiring.
@@ -188,9 +173,6 @@ Pins: `src/Port/MachineLink.h`.
 ## Tests
 
 `test/host/run.sh` (Linux/WSL), under ASan/UBSan:
-- the touch buttons: `TouchMerge` into the real `PanelCtrl` against a fake machine (hold to jog, a
-  late screen, link down, E-stop, stop wins, staircase switches, presses before the start, and a
-  random run that checks no jog line goes out without a fresh held press);
 - the panel reader against the panel's real sender and I2C queue (`../PanelMCU/App/link.c`,
   `i2c_queue.c`) through a simulated bus with cut-short and lost reads, a pulled wire and a stalled
   reader;

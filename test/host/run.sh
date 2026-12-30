@@ -18,14 +18,6 @@ ${CXX:-g++} -std=c++17 $SAN $WARN -I "$ROOT/src/PanelLink" -I "$ROOT/lib/Pendant
   "$ROOT/test/host/panel_i2c.cpp" "$OUT/link.o" "$OUT/i2c_queue.o" -o "$OUT/panel_i2c"
 "$OUT/panel_i2c"
 
-# Touch buttons: TouchMerge into the real PanelCtrl, against a fake machine.
-# PanelCtrl is a SmartPendant file: its own flags; our code strict.
-${CXX:-g++} -std=c++17 $SAN -I "$ROOT/lib/PendantLogic" -c "$ROOT/lib/PendantLogic/PanelCtrl.cpp" -o "$OUT/PanelCtrl.o"
-${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -I "$ROOT/src/Port" -I "$ROOT/lib/PendantLogic" \
-  "$ROOT/src/Port/TouchInput.cpp" "$ROOT/test/host/touch_input.cpp" "$ROOT/lib/PendantLogic/PanelLinkCore.cpp" \
-  "$OUT/PanelCtrl.o" -o "$OUT/touch_input"
-"$OUT/touch_input" 1
-"$OUT/touch_input" 101
 
 # Settings storage: the ESP32 Eeprom24(NVS) and the unchanged NVM.cpp over it.
 # NVM.h gets its private members public, as in SmartPendant's NVM test.

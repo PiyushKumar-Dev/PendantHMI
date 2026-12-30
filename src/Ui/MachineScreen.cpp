@@ -2,7 +2,7 @@
 //  @file MachineScreen.cpp
 //
 //  @details Machine screen: position display(DRO), controller and panel
-//           state, touch buttons for the panel functions, source
+//           state, source
 //
 //  @section LICENSE
 //
@@ -30,7 +30,6 @@ static constexpr uint32_t COLOR_RUN = 0x1565C0u;
 static constexpr uint32_t COLOR_STOP = 0xC62828u;
 static constexpr uint32_t COLOR_WARN = 0xEF6C00u;
 static constexpr uint32_t COLOR_NONE = 0x616161u;
-static constexpr uint32_t COLOR_BTN = 0x37474Fu;
 static constexpr uint32_t COLOR_OFF = 0x263238u;
 static constexpr uint32_t COLOR_PRESSED = 0x29B6F6u;
 
@@ -106,33 +105,6 @@ void MachineScreen::SetBoxColor(lv_obj_t* box, uint32_t& shown, uint32_t color)
 }
 
 // *****************************************************************************
-// ***   Private: MakeButton   *************************************************
-// *****************************************************************************
-lv_obj_t* MachineScreen::MakeButton(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, Button& b)
-{
-  lv_obj_t* obj = lv_button_create(parent);
-  lv_obj_set_pos(obj, x, y);
-  lv_obj_set_size(obj, w, h);
-  lv_obj_set_style_radius(obj, 8, 0);
-  lv_obj_set_style_shadow_width(obj, 0, 0);
-  lv_obj_set_style_bg_color(obj, lv_color_hex(b.color), 0);
-  lv_obj_set_style_bg_color(obj, lv_color_hex(COLOR_PRESSED), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(obj, lv_color_hex(COLOR_OFF), LV_STATE_DISABLED);
-  lv_obj_set_style_text_color(obj, lv_color_hex(COLOR_NONE), LV_STATE_DISABLED);
-  lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-  b.text.label = MakeLabel(obj, &lv_font_montserrat_20, COLOR_TEXT);
-  lv_obj_set_style_text_align(b.text.label, LV_TEXT_ALIGN_CENTER, 0);
-  SetText(b.text, b.name);
-  lv_obj_center(b.text.label);
-  // The event finds the button through its user data
-  lv_obj_set_user_data(obj, &b);
-  lv_obj_add_event_cb(obj, OnButton, LV_EVENT_ALL, this);
-  lv_obj_add_state(obj, LV_STATE_DISABLED);
-  b.obj = obj;
-  return obj;
-}
-
-// *****************************************************************************
 // ***   Public: Create   ******************************************************
 // *****************************************************************************
 void MachineScreen::Create(void)
@@ -174,26 +146,26 @@ void MachineScreen::Create(void)
   message.label = MakeLabel(scr, &lv_font_montserrat_28, COLOR_WARN);
   lv_obj_set_pos(message.label, MARGIN, 404);
 
-  // Touch buttons: two columns, Cycle Start across both
-  static const struct {uint32_t bit; const char* name; uint32_t color;} DEF[BUTTONS] =
+  // Panel button indicators: two columns, Cycle Start across both
+  static const struct {uint32_t bit; const char* name; uint32_t color;} DEF[LAMPS] =
   {
     {PANEL_BTN_FEED_HOLD, "FEED HOLD", COLOR_WARN},
     {PANEL_BTN_RESET, "RESET", COLOR_STOP},
     {PANEL_BTN_CYCLE_START, "CYCLE START", COLOR_OK},
-    {PANEL_BTN_JOG_MINUS, "JOG -", COLOR_BTN},
-    {PANEL_BTN_JOG_PLUS, "JOG +", COLOR_BTN},
-    {PANEL_BTN_RAPID, "RAPID", COLOR_BTN},
-    {PANEL_BTN_COOLANT, "COOLANT", COLOR_BTN},
-    {PANEL_BTN_OPT_STOP, "OPT STOP", COLOR_BTN},
-    {PANEL_BTN_BLOCK_DELETE, "BLOCK DEL", COLOR_BTN},
-    {PANEL_BTN_LUBE, "LUBE", COLOR_BTN},
-    {PANEL_BTN_TOOL_DECLAMP, "TOOL DECL", COLOR_BTN},
+    {PANEL_BTN_JOG_MINUS, "JOG -", COLOR_PRESSED},
+    {PANEL_BTN_JOG_PLUS, "JOG +", COLOR_PRESSED},
+    {PANEL_BTN_RAPID, "RAPID", COLOR_PRESSED},
+    {PANEL_BTN_COOLANT, "COOLANT", COLOR_OK},
+    {PANEL_BTN_OPT_STOP, "OPT STOP", COLOR_OK},
+    {PANEL_BTN_BLOCK_DELETE, "BLOCK DEL", COLOR_OK},
+    {PANEL_BTN_LUBE, "LUBE", COLOR_PRESSED},
+    {PANEL_BTN_TOOL_DECLAMP, "TOOL DECL", COLOR_PRESSED},
   };
-  for(uint32_t i = 0u; i < BUTTONS; i++)
+  for(uint32_t i = 0u; i < LAMPS; i++)
   {
-    btn[i].bit = DEF[i].bit;
-    btn[i].name = DEF[i].name;
-    btn[i].color = DEF[i].color;
+    lamp[i].bit = DEF[i].bit;
+    lamp[i].name = DEF[i].name;
+    lamp[i].on_color = DEF[i].color;
     int32_t x = BTN_X;
     int32_t y = ROW_Y;
     int32_t w = BTN_W;
@@ -212,135 +184,20 @@ void MachineScreen::Create(void)
       x = BTN_X + (int32_t)(k % 2u) * (BTN_W + BTN_GAP);
       y = ROW_Y + (int32_t)(2u + k / 2u) * BTN_ROW;
     }
-    (void)MakeButton(scr, x, y, w, BTN_H, btn[i]);
-  }
-
-  // Cycle Start confirmation: covers the screen, so nothing else is touched
-  confirm = lv_obj_create(scr);
-  lv_obj_set_pos(confirm, 0, 0);
-  lv_obj_set_size(confirm, 800, 480);
-  lv_obj_set_style_bg_color(confirm, lv_color_hex(0x000000u), 0);
-  lv_obj_set_style_bg_opa(confirm, LV_OPA_70, 0);
-  lv_obj_set_style_border_width(confirm, 0, 0);
-  lv_obj_set_style_radius(confirm, 0, 0);
-  lv_obj_remove_flag(confirm, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* box = MakeBox(confirm, 200, 130, 400, 220, COLOR_PANEL);
-  lv_obj_t* q = MakeLabel(box, &lv_font_montserrat_28, COLOR_TEXT);
-  lv_label_set_text(q, "Start the cycle?");
-  lv_obj_align(q, LV_ALIGN_TOP_MID, 0, 30);
-  static const char* const ANSWER[2] = {"YES", "NO"};
-  for(uint32_t i = 0u; i < 2u; i++)
-  {
-    lv_obj_t* b = lv_button_create(box);
-    lv_obj_set_size(b, 150, 70);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_MID, (i == 0u) ? -90 : 90, -24);
-    lv_obj_set_style_bg_color(b, lv_color_hex((i == 0u) ? COLOR_OK : COLOR_BTN), 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_t* l = MakeLabel(b, &lv_font_montserrat_28, COLOR_TEXT);
-    lv_label_set_text(l, ANSWER[i]);
-    lv_obj_center(l);
-    // user data: non-null for YES
-    lv_obj_set_user_data(b, (i == 0u) ? (void*)this : nullptr);
-    lv_obj_add_event_cb(b, OnConfirm, LV_EVENT_CLICKED, this);
-  }
-  lv_obj_add_flag(confirm, LV_OBJ_FLAG_HIDDEN);
-}
-
-// *****************************************************************************
-// ***   Private: ShowConfirm   ************************************************
-// *****************************************************************************
-void MachineScreen::ShowConfirm(bool show)
-{
-  if(show)
-  {
-    confirm_ms = lv_tick_get();
-    lv_obj_remove_flag(confirm, LV_OBJ_FLAG_HIDDEN);
-  }
-  else
-  {
-    lv_obj_add_flag(confirm, LV_OBJ_FLAG_HIDDEN);
-  }
-}
-
-// *****************************************************************************
-// ***   Private: OnButton   ***************************************************
-// *****************************************************************************
-void MachineScreen::OnButton(lv_event_t* e)
-{
-  MachineScreen* self = (MachineScreen*)lv_event_get_user_data(e);
-  lv_obj_t* obj = (lv_obj_t*)lv_event_get_target(e);
-  Button* b = (Button*)lv_obj_get_user_data(obj);
-  lv_event_code_t code = lv_event_get_code(e);
-  if((self == nullptr) || (b == nullptr) || lv_obj_has_state(obj, LV_STATE_DISABLED))
-  {
-    ; // Nothing to do
-  }
-  else if(b->bit == PANEL_BTN_CYCLE_START)
-  {
-    // Only after the operator confirms
-    if(code == LV_EVENT_CLICKED) self->ShowConfirm(true);
-  }
-  else if((TouchInput::TOGGLE_MASK & (1u << b->bit)) != 0u)
-  {
-    // A tap flips the switch
-    if(code == LV_EVENT_CLICKED) self->touch.Press(b->bit);
-  }
-  else
-  {
-    // Stops and held buttons act at once: the level follows in PollTouch()
-    if(code == LV_EVENT_PRESSED) self->touch.Press(b->bit);
-  }
-}
-
-// *****************************************************************************
-// ***   Private: OnConfirm   **************************************************
-// *****************************************************************************
-void MachineScreen::OnConfirm(lv_event_t* e)
-{
-  MachineScreen* self = (MachineScreen*)lv_event_get_user_data(e);
-  lv_obj_t* obj = (lv_obj_t*)lv_event_get_target(e);
-  if(self != nullptr)
-  {
-    // YES only while starts are allowed; the panel task checks again
-    if((lv_obj_get_user_data(obj) != nullptr) && self->starts_ok) self->touch.Press(PANEL_BTN_CYCLE_START);
-    self->ShowConfirm(false);
-  }
-}
-
-// *****************************************************************************
-// ***   Public: PollTouch   ***************************************************
-// *****************************************************************************
-void MachineScreen::PollTouch(void)
-{
-  bool shown = (scr != nullptr) && (lv_screen_active() == scr) && lv_obj_has_flag(confirm, LV_OBJ_FLAG_HIDDEN);
-  if(!shown)
-  {
-    touch.ReleaseAll();
-  }
-  else
-  {
-    for(uint32_t i = 0u; i < BUTTONS; i++)
-    {
-      if(btn[i].bit != PANEL_BTN_CYCLE_START)
-      {
-        bool held = lv_obj_has_state(btn[i].obj, LV_STATE_PRESSED) && !lv_obj_has_state(btn[i].obj, LV_STATE_DISABLED);
-        touch.SetHeld(btn[i].bit, held);
-      }
-    }
-  }
-  // The confirmation doesn't wait for ever
-  if(!lv_obj_has_flag(confirm, LV_OBJ_FLAG_HIDDEN) && ((uint32_t)(lv_tick_get() - confirm_ms) >= CONFIRM_MS))
-  {
-    ShowConfirm(false);
+    lamp[i].color = COLOR_OFF;
+    lamp[i].box = MakeBox(scr, x, y, w, BTN_H, lamp[i].color);
+    lamp[i].text.label = MakeLabel(lamp[i].box, &lv_font_montserrat_20, COLOR_TEXT);
+    lv_obj_set_style_text_align(lamp[i].text.label, LV_TEXT_ALIGN_CENTER, 0);
+    SetText(lamp[i].text, lamp[i].name);
+    lv_obj_center(lamp[i].text.label);
   }
 }
 
 // *****************************************************************************
 // ***   Public: Update   ******************************************************
 // *****************************************************************************
-void MachineScreen::Update(const PanelLinkCore::Snapshot& s, bool grbl, const char* msg, uint16_t toggled)
+void MachineScreen::Update(const PanelLinkCore::Snapshot& s, bool grbl, const char* msg)
 {
-  (void)toggled;
   GrblComm& gc = GrblComm::GetInstance();
   char buf[TEXT_LEN];
 
@@ -423,43 +280,36 @@ void MachineScreen::Update(const PanelLinkCore::Snapshot& s, bool grbl, const ch
   }
   else
   {
-    (void)snprintf(buf, sizeof(buf), "Panel: no link - only FEED HOLD and RESET work");
+    (void)snprintf(buf, sizeof(buf), "Panel: no link");
   }
   SetText(panel, buf);
   SetText(message, (msg != nullptr) ? msg : "");
 
-  // Switch states as the controller reports them
-  for(uint32_t i = 0u; i < BUTTONS; i++)
+  // Panel buttons: lit while pressed(newest frame); the switches show the
+  // controller's state, the panel switch level only while it isn't known
+  for(uint32_t i = 0u; i < LAMPS; i++)
   {
+    uint32_t bit = lamp[i].bit;
+    bool pressed = s.up && ((s.latest.buttons & (1u << bit)) != 0u);
     int on = -1;
-    if(known && (btn[i].bit == PANEL_BTN_COOLANT)) on = gc.GetCoolantFlood() ? 1 : 0;
-    else if(known && (btn[i].bit == PANEL_BTN_OPT_STOP)) on = gc.IsPinActive('T') ? 1 : 0;
-    else if(known && (btn[i].bit == PANEL_BTN_BLOCK_DELETE)) on = gc.IsPinActive('L') ? 1 : 0;
+    if(known && (bit == PANEL_BTN_COOLANT)) on = gc.GetCoolantFlood() ? 1 : 0;
+    else if(known && (bit == PANEL_BTN_OPT_STOP)) on = gc.IsPinActive('T') ? 1 : 0;
+    else if(known && (bit == PANEL_BTN_BLOCK_DELETE)) on = gc.IsPinActive('L') ? 1 : 0;
     else
     {
       ; // Not a switch, or not known
     }
     if(on >= 0)
     {
-      (void)snprintf(buf, sizeof(buf), "%s\n%s", btn[i].name, (on != 0) ? "ON" : "OFF");
-      SetText(btn[i].text, buf);
+      (void)snprintf(buf, sizeof(buf), "%s\n%s", lamp[i].name, (on != 0) ? "ON" : "OFF");
+      SetText(lamp[i].text, buf);
+      SetBoxColor(lamp[i].box, lamp[i].color, (on != 0) ? lamp[i].on_color : COLOR_OFF);
     }
     else
     {
-      SetText(btn[i].text, btn[i].name);
+      SetText(lamp[i].text, lamp[i].name);
+      SetBoxColor(lamp[i].box, lamp[i].color, pressed ? lamp[i].on_color : COLOR_OFF);
     }
-    lv_obj_center(btn[i].text.label);
+    lv_obj_center(lamp[i].text.label);
   }
-
-  // Which buttons work: stops with the grblHAL link, the rest also needs the
-  // panel link(the E-stop state)
-  stops_ok = grbl;
-  starts_ok = grbl && s.up;
-  for(uint32_t i = 0u; i < BUTTONS; i++)
-  {
-    bool ok = ((TouchInput::STOP_MASK & (1u << btn[i].bit)) != 0u) ? stops_ok : starts_ok;
-    if(ok) lv_obj_remove_state(btn[i].obj, LV_STATE_DISABLED);
-    else lv_obj_add_state(btn[i].obj, LV_STATE_DISABLED);
-  }
-  if(!starts_ok) ShowConfirm(false);
 }

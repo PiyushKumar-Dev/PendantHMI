@@ -18,8 +18,8 @@
 //
 //  Display, three screens(buttons in the header switch):
 //   Machine(Ui/MachineScreen, shown at start): positions, controller and
-//    panel state, touch buttons for the panel functions(Port/TouchInput.h).
-//    The touch state goes to the PanelTask every loop.
+//    panel state and the panel buttons as indicators. It shows the state
+//    only: machine inputs come from the operator panel.
 //   Settings(Ui/SettingsScreen): grblHAL link and operator panel settings.
 //   Panel test(Ui/PanelScreen): the link state, buttons, selectors,
 //    handwheel and counters; a dot follows the finger.
@@ -157,7 +157,7 @@ static void UpdateMachine(void)
 {
   char msg[PanelCtrl::MSG_LEN + 1u];
   PanelTask::GetInstance().GetMessage(msg, sizeof(msg));
-  machine.Update(panel_state, MachineLink::IsGrblStarted(), msg, PanelTask::GetInstance().GetTouchToggled());
+  machine.Update(panel_state, MachineLink::IsGrblStarted(), msg);
 }
 
 // *****************************************************************************
@@ -267,13 +267,12 @@ static void PrintState(void)
   char line[320];
   snprintf(line, sizeof(line),
            "%-10s frames %lu | btn B11..B0 %s | axis %s mode %s feed %s step %s spindle %s | mpg %ld | flags 0x%02X"
-           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s | tdrop %lu tstale %lu",
+           " | lost %lu crc %lu rd_err %lu | touches %lu last %ld,%ld | %s | %s",
            PanelLinkCore::StatusText(s), (unsigned long)s.status_frames, btn, sel[PANEL_SEL_AXIS],
            sel[PANEL_SEL_MODE], sel[PANEL_SEL_FEED], sel[PANEL_SEL_RAPID_STEP], sel[PANEL_SEL_SPINDLE],
            (long)s.latest.mpg_count, (unsigned)s.latest.flags, (unsigned long)s.link_losses,
            (unsigned long)s.rx.err_crc, (unsigned long)r.read_errors, (unsigned long)touch_count,
-           (long)touch_x, (long)touch_y, MachineLink::GetGrblText(), (msg[0] != '\0') ? msg : "-",
-           (unsigned long)PanelTask::GetInstance().GetTouchDropped(), (unsigned long)PanelTask::GetInstance().GetTouchStale());
+           (long)touch_x, (long)touch_y, MachineLink::GetGrblText(), (msg[0] != '\0') ? msg : "-");
   Serial.println(line);
 }
 
@@ -357,10 +356,6 @@ void loop(void)
       if(lv_screen_active() == settings.GetScreen()) settings.Update();
     }
     (void)lv_timer_handler();
-    // Held touch buttons after LVGL read the touch: to the panel task, every
-    // loop(a state it doesn't get counts as released)
-    machine.PollTouch();
-    PanelTask::GetInstance().SetTouch(machine.GetTouch());
   }
   if((uint32_t)(now - print_ms) >= PRINT_MS)
   {
