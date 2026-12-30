@@ -21,8 +21,10 @@
 //  Other tasks(the screen) read copies under the mutex: GetState(),
 //  GetMessage().
 //
-//  The handwheel is never claimed by a screen yet(no jog screen): it is
-//  PanelCtrl's alone. One wheel never feeds two motion paths.
+//  The handwheel: the MPG page claims it while an axis is picked(ClaimWheel()),
+//  as the 3.5" InputDrv::ClaimWheel(); PanelCtrl then passes its clicks to the
+//  page only in its MPG mode, after its own MPG settled(GetWheel()). One
+//  wheel never feeds two motion paths.
 //
 //******************************************************************************
 
@@ -35,6 +37,8 @@
 #include "Port/PendantLogic.h"
 #include "Port/PanelMachine.h"
 #include "PanelLink/PanelI2cReader.h"
+
+#include <atomic>
 
 // *****************************************************************************
 // ***   PanelTask Class   *****************************************************
@@ -74,6 +78,20 @@ class PanelTask : public AppTask
     // PanelCtrl doesn't run(before the grblHAL link): no knob then.
     bool GetKnob(int32_t& count);
 
+    // *************************************************************************
+    // ***   Public: ClaimWheel - a screen wants to move the machine with it   *
+    // *************************************************************************
+    // InputDrv::ClaimWheel(): true in the screen's timer while it has an
+    // axis picked, false in its Hide()
+    inline void ClaimWheel(bool claim) {wheel_claim.store(claim);}
+
+    // *************************************************************************
+    // ***   Public: GetWheel - clicks passed to the claiming screen   *********
+    // *************************************************************************
+    // PanelCtrl::GetWheelMotionCount()(cumulative, wrapping) and
+    // IsWheelPassed(). Not passed while PanelCtrl doesn't run.
+    void GetWheel(int32_t& count, bool& passed);
+
   private:
     // Task timer period: the reader's poll period
     static constexpr uint32_t TASK_TIMER_PERIOD_MS = PanelI2cReader::POLL_MS;
@@ -93,7 +111,12 @@ class PanelTask : public AppTask
     // PanelCtrl's knob count, valid once PanelCtrl ran
     int32_t knob_count = 0;
     bool knob_valid = false;
-    // Protects snapshot, stats, message and the knob
+    // PanelCtrl's wheel motion for the claiming screen
+    int32_t wheel_count = 0;
+    bool wheel_passed = false;
+    // Set by the screen(loop task), read by this task
+    std::atomic<bool> wheel_claim{false};
+    // Protects snapshot, stats, message, the knob and the wheel
     RtosMutex mutex;
     // Time of the last PanelCtrl run
     uint32_t ctrl_ms = 0u;

@@ -43,3 +43,10 @@ ${CXX:-g++} -std=c++17 $SAN -Wall -Wextra -Wshadow -Werror -Wno-deprecated-copy 
 ${CXX:-g++} -std=c++17 $SAN $WARN -I "$ROOT/src/Ui" -I "$ROOT/lib/PendantLogic" \
   "$ROOT/src/Ui/Keys.cpp" "$ROOT/test/host/keys.cpp" -o "$OUT/keys"
 for seed in 1 2 3 7 42 99; do "$OUT/keys" $seed; done
+
+
+# Handwheel jog of the MPG page(src/Logic/MpgJog), the 3.5" DirectControlScr
+# arithmetic, with a few seeds
+${CXX:-g++} -std=c++17 $SAN $WARN -I "$ROOT/src/Logic" -I "$ROOT/lib/DevCore" \
+  "$ROOT/src/Logic/MpgJog.cpp" "$ROOT/test/host/mpg_jog.cpp" -o "$OUT/mpg_jog"
+for seed in 1 2 3 7 42 99; do "$OUT/mpg_jog" $seed; done

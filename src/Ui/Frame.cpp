@@ -22,8 +22,8 @@
 
 using namespace UiKit;
 
-// Phase 0: the frame sends nothing to the controller(header comment)
-static constexpr bool MACHINE_COMMANDS = false;
+// Commands from the frame to the controller(header comment): on since phase 1
+static constexpr bool MACHINE_COMMANDS = true;
 
 // Status box layout
 static constexpr int32_t MPG_W = 128;
@@ -164,6 +164,10 @@ void Frame::Create(void)
   right_btn.Create(scr, SCREEN_W - bw, SOFT_BTN_Y, bw, SOFT_BTN_H, "", &lv_font_montserrat_20);
   right_btn.SetCallback(OnButton, this);
   right_btn.Show();
+  middle_btn.Create(scr, bw + BORDER_W, SOFT_BTN_Y, bw, SOFT_BTN_H, "",
+                    &lv_font_montserrat_20);
+  middle_btn.SetCallback(OnButton, this);
+  InitSoftButtons(false);
 
   // The frame's buttons: registered first, so everything shown later is
   // before it(Application::Setup())
@@ -537,9 +541,10 @@ void Frame::UpdateRightButtonIdleText(const char* str)
 // *****************************************************************************
 // ***   Public: Process   *****************************************************
 // *****************************************************************************
-void Frame::Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid)
+void Frame::Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid,
+                    int32_t wheel_count, bool wheel_passed, uint32_t now_ms)
 {
-  Input::GetInstance().Process(s, knob_count, knob_valid);
+  Input::GetInstance().Process(s, knob_count, knob_valid, wheel_count, wheel_passed, now_ms);
 }
 
 // *****************************************************************************
@@ -641,4 +646,27 @@ void Frame::TimerExpired(const PanelLinkCore::Snapshot& panel)
 
   IPage* p = CurrentPage();
   if(p != nullptr) (void)p->TimerExpired(TIMER_PERIOD_MS);
+}
+
+// *****************************************************************************
+// ***   Public: InitSoftButtons   *********************************************
+// *****************************************************************************
+void Frame::InitSoftButtons(bool three_buttons)
+{
+  // Width depends how many buttons there are
+  int32_t bw = three_buttons ? ((SCREEN_W - BORDER_W * 2) / 3) : (SCREEN_W / 2 - BORDER_W);
+  lv_obj_set_size(left_btn.GetObj(), bw, SOFT_BTN_H);
+  lv_obj_set_pos(right_btn.GetObj(), SCREEN_W - bw, SOFT_BTN_Y);
+  lv_obj_set_size(right_btn.GetObj(), bw, SOFT_BTN_H);
+  if(three_buttons)
+  {
+    lv_obj_set_pos(middle_btn.GetObj(), bw + BORDER_W, SOFT_BTN_Y);
+    lv_obj_set_size(middle_btn.GetObj(), bw, SOFT_BTN_H);
+    middle_btn.Enable();
+  }
+  else
+  {
+    // Two buttons: the middle one is never on the screen
+    middle_btn.Hide();
+  }
 }

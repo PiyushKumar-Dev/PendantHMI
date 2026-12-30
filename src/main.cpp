@@ -55,6 +55,7 @@
 #include "Ui/SettingsScreen.h"
 #include "Ui/Frame.h"
 #include "Ui/PlaceholderPage.h"
+#include "Ui/MpgPage.h"
 
 // *****************************************************************************
 // ***   Settings   ************************************************************
@@ -84,7 +85,7 @@ static MachineScreen machine;
 static SettingsScreen settings;
 // Pages of the operator UI: the 3.5" pendant's, in its order, and the phase
 // of the screens port that ports each(README "Screens port")
-static PlaceholderPage page_mpg("MPG", 1u);
+static MpgPage page_mpg;
 static PlaceholderPage page_override("OVERRIDE", 3u);
 static PlaceholderPage page_power_feed("POWER FEED", 3u);
 static PlaceholderPage page_rotary("ROTARY TABLE", 7u);
@@ -415,7 +416,12 @@ void loop(void)
       PanelTask::GetInstance().GetState(panel_state, panel_stats);
       int32_t knob = 0;
       bool knob_valid = PanelTask::GetInstance().GetKnob(knob);
-      Frame::GetInstance().Process(panel_state, knob, knob_valid);
+      int32_t wheel = 0;
+      bool passed = false;
+      PanelTask::GetInstance().GetWheel(wheel, passed);
+      Frame::GetInstance().Process(panel_state, knob, knob_valid, wheel, passed, now);
+      // The claim of the screen(MPG page with an axis picked) to PanelCtrl
+      PanelTask::GetInstance().ClaimWheel(Input::GetInstance().IsWheelClaimed());
     }
     (void)lv_timer_handler();
   }

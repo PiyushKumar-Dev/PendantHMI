@@ -8,9 +8,10 @@ BlackPill, read over I2C (pin map P5).
 runs the 3.5" pendant's panel logic on it (PanelCtrl through its machine adapter to GrblComm), in a
 task of its own. It shows the state on the 7" display (a bench screen with a touch test) and on the
 USB serial port. The operator UI is being ported from the 3.5" pendant, every screen with all its
-functions plus I/O status pages (owner, 2026-12-31; plan and progress: "Screens port" below). Phase 0
-is in: the frame (page header, status box, soft buttons, message box, value box, menu) and the 7
-pendant buttons P1-P7 working as the 3.5" buttons; the pages are stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
+functions plus I/O status pages (owner, 2026-12-31; plan and progress: "Screens port" below). Phases 0
+and 1 are in: the frame (page header, status box, soft buttons, message box, value box, menu), the 7
+pendant buttons P1-P7 working as the 3.5" buttons, and the MPG page (jog with the panel handwheel,
+positions, spindle); the other pages are stand-ins until their phase. The pendant logic (GrblComm, FramedUart, Little-C, NVM, PanelLinkCore, PanelCtrl)
 is compiled in unchanged; the settings are stored in ESP32 flash. **Nothing is sent to the grblHAL
 controller until the owner sends `g` in the serial monitor**; before that the panel inputs do nothing.
 Panel protocol VER 2 (19 buttons, with the pendant buttons P1-P7): needs PanelMCU 0.2. The SD card is
@@ -78,8 +79,20 @@ test/host/run.sh                         # host tests (Linux/WSL, needs ../Panel
   link off (send g)` until `g`), the panel link or mode on the top line (yellow; green while UP with
   real inputs), the controller's pins (red), and the **MPG** button (USR, P7).
 - **soft buttons** (Face Left P1, Face Right P2, or touch): the page's, else Run/Hold and
-  Stop/Reset/Unlock. **Phase 0: the frame sends nothing to the controller** (Run/Hold,
-  Stop/Reset/Unlock and MPG show and press but do nothing); they come on with the jog page (phase 1).
+  Stop/Reset/Unlock; a middle button (touch only, as on the 3.5") where a page has one. Since phase 1
+  Run/Hold, Stop/Reset/Unlock and MPG (take/release control) send their commands, as on the 3.5"
+  pendant; before `g` they do nothing.
+- **MPG** page (`src/Ui/MpgPage.*`, the 3.5" jog screen): a row per axis with its position and `<0>`
+  (zero). The first tap on a position picks the axis (green border); a tap on the picked one opens the
+  value box to set its position. On a lathe the X name is the Radius/Diameter button. Four scale
+  buttons: the MPG feeds of the settings (metric, imperial or rotary), 1/10/100/1000 rpm with the
+  spindle picked. Spindle: a tap picks it (and resets a speed override that isn't 100 %), then the
+  knob changes the speed (sent at once while it runs); CW/CCW and START/STOP. Home in the middle when
+  the controller has homing enabled. `<0>`, X mode and the spindle buttons only while in control and
+  Idle or Jog. **The handwheel jogs the picked axis only with the panel Mode selector on MPG** (the
+  panel passes the clicks to the page after its own MPG has stopped); with no axis picked, or in any
+  other panel mode, the wheel moves nothing from this page. Knob clicks never jog. Each page shown
+  starts with no axis picked.
 - after an NVM error at start: the NVM ERROR message on the SETTINGS page, as on the 3.5" pendant.
 - each page not ported yet shows its name, its phase, the last pendant button event and the knob
   count. The **I/O** page also has a bench menu: message box test, value box tests (number, list),
@@ -125,7 +138,7 @@ agreed 2026-12-31, one phase at a time (each: 0 warnings, host tests, TEST_PLAN 
 | Phase | What | State |
 |---|---|---|
 | 0 | Frame: page header, status box, soft buttons, message box, value box, menu; pendant buttons P1-P7; handwheel as the UI knob | **done** |
-| 1 | MPG page (DirectControl): jog/DRO, the screen's wheel claim; frame commands on | |
+| 1 | MPG page (DirectControl): jog/DRO, the screen's wheel claim; frame commands on | **done** |
 | 2 | GCODE SENDER (Program Sender) with the SD card | |
 | 3 | OVERRIDE, POWER FEED | |
 | 4 | SETTINGS (General, MPG, Probe, Info) | |
@@ -195,7 +208,7 @@ Commands (one letter, no Enter needed):
 
 | Folder | What | Warnings |
 |---|---|---|
-| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
+| `src/` | ESP32 code: board (`Board/`: display, touch, expander, SD card), operator UI and screens (`Ui/`: Frame, pages, Keys/Input, MsgBox, ValueBox, MenuList, bench screens), screen logic moved out for host tests (`Logic/`: MpgJog), panel I2C reader, `Port/` (IUart on the ESP32 UART driver, settings and grblHAL link start, panel task, machine adapter) | `-Wall -Wextra -Wshadow -Werror` |
 | `lib/PendantLogic/` | SmartPendant `Application/` files, **byte for byte** | as SmartPendant (no `-Werror`) |
 | `lib/DevCore/` | SmartPendant `DevCore/` files byte for byte (AppTask, Result, IUart, Decimal32, Crc32), the FreeRTOS wrapper ported to ESP-IDF, and ESP32 versions of `DevCfg*.h`, `Platform.*`, `Libraries/Eeprom24.*` | as SmartPendant |
 
@@ -216,8 +229,9 @@ ESP32 port notes:
   (pin and command) and "command" both send it.
 - **Panel task** (`src/Port/PanelTask.*`): SmartPendant's PanelLink task with I2C in place of the
   UART. Every 5 ms the panel read, every 10 ms PanelCtrl, every second the panel settings. PanelCtrl
-  runs only once the grblHAL link is started. No screen claims the handwheel yet. It publishes
-  PanelCtrl's knob count (`GetKnob()`) for the UI.
+  runs only once the grblHAL link is started. It publishes PanelCtrl's knob count (`GetKnob()`) and
+  wheel motion (`GetWheel()`) for the UI, and passes the MPG page's wheel claim (`ClaimWheel()`) to
+  PanelCtrl, as SmartPendant's PanelLink does with InputDrv's.
 - **Machine adapter** (`src/Port/PanelMachine.*`): SmartPendant's `PanelMachine` without its screen
   parts: no Program Sender yet (never "program running"), Cycle Start is the real-time cycle start.
 - **I2C bus**: the panel task (core 0) and the touch reads (core 1) share Wire. Wire's own lock
@@ -276,7 +290,12 @@ Pins: `src/Port/MachineLink.h`.
 - the pendant buttons (`src/Ui/Keys.*`): the map, presses only from the confirmed view, quick and
   multiple clicks, the click limit, the counter wrap, the other panel buttons ignored, cancel on a
   lost link, a new link generation and a settling panel (not on an input fault), and a random test against
-  a model of the buttons (seeds 1, 2, 3, 7, 42, 99).
+  a model of the buttons (seeds 1, 2, 3, 7, 42, 99);
+- the handwheel jog of the MPG page (`src/Logic/MpgJog.*`, the 3.5" jog arithmetic): no axis or not
+  passed - no jog, pending clicks dropped when the panel stops passing, the feed on a new direction
+  and from the wheel speed, lathe X inverted, "Match machine speed limits" (allowance, its cap, the
+  pending limit), 64-bit feed math, a failed jog dropping its clicks, one axis per tick, the click
+  speed, and a random test (seeds 1, 2, 3, 7, 42, 99).
 
 The shared logic is tested by SmartPendant's own host tests (`python3 Tests/host/run.py` there).
 

@@ -68,8 +68,9 @@ Result PanelTask::TimerExpired(uint32_t missed_cnt)
   if(run_ctrl)
   {
     ctrl_ms = now_ms;
-    // No screen claims the handwheel yet: it is PanelCtrl's alone
-    ctrl.SetScreenClaim(false);
+    // The panel handwheel is the only one: a screen may claim it for its
+    // motion(passed in MPG mode only), otherwise it is the knob
+    ctrl.SetScreenClaim(wheel_claim.load());
     ctrl.Run(core.Get(), machine, now_ms);
   }
 
@@ -84,6 +85,8 @@ Result PanelTask::TimerExpired(uint32_t missed_cnt)
       (void)snprintf(message, sizeof(message), "%s", (msg != nullptr) ? msg : "");
       knob_count = ctrl.GetKnobCount();
       knob_valid = true;
+      wheel_count = ctrl.GetWheelMotionCount();
+      wheel_passed = ctrl.IsWheelPassed();
     }
     (void)mutex.Release();
   }
@@ -189,4 +192,20 @@ bool PanelTask::GetKnob(int32_t& count)
     (void)mutex.Release();
   }
   return valid;
+}
+
+// *****************************************************************************
+// ***   Public: GetWheel   ****************************************************
+// *****************************************************************************
+void PanelTask::GetWheel(int32_t& count, bool& passed)
+{
+  // Fail closed: not passed if the state can't be read
+  count = 0;
+  passed = false;
+  if(mutex.Lock() == Result::RESULT_OK)
+  {
+    count = wheel_count;
+    passed = wheel_passed;
+    (void)mutex.Release();
+  }
 }

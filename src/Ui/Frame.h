@@ -29,10 +29,8 @@
 //     read.
 //  The CRASH message of the 3.5" pendant(watchdog reset) is not ported.
 //
-//  Phase 0 of the screens port: commands to the controller from the frame
-//  (Run/Hold, Stop/Reset/Unlock, MPG take/release) are off(MACHINE_COMMANDS
-//  in Frame.cpp): buttons and navigation can be tested, nothing goes to the
-//  machine from the frame. They come on with the jog screen(phase 1).
+//  Commands to the controller from the frame(Run/Hold, Stop/Reset/Unlock,
+//  MPG take/release) are on since phase 1(the MPG page), as on the 3.5".
 //  Before the grblHAL link runs('g') the frame never calls GrblComm commands.
 //
 //******************************************************************************
@@ -90,9 +88,10 @@ class Frame : public IInput
     inline lv_obj_t* GetScreen(void) const {return scr;}
 
     // *************************************************************************
-    // ***   Public: Process - panel state and knob, every loop   ***********
+    // ***   Public: Process - panel state, knob and wheel, every loop   ****
     // *************************************************************************
-    void Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid);
+    void Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid,
+                 int32_t wheel_count, bool wheel_passed, uint32_t now_ms);
 
     // *************************************************************************
     // ***   Public: TimerExpired - every TIMER_PERIOD_MS   ********************
@@ -104,6 +103,11 @@ class Frame : public IInput
     // *************************************************************************
     inline SoftButton& GetLeftButton(void) {return left_btn;}
     inline SoftButton& GetRightButton(void) {return right_btn;}
+    // Middle button: touch only, as on the 3.5"; hidden unless a page shows it
+    inline SoftButton& GetMiddleButton(void) {return middle_btn;}
+    // Application::InitSoftButtons(): three buttons a third of the width each,
+    // else two halves
+    void InitSoftButtons(bool three_buttons = false);
     void UpdateLeftButtonText(void);
     void UpdateLeftButtonIdleText(const char* str = nullptr);
     void UpdateRightButtonText(void);
@@ -182,6 +186,7 @@ class Frame : public IInput
     uint32_t mpg_color = 0u;
 
     SoftButton left_btn;
+    SoftButton middle_btn;
     SoftButton right_btn;
     MsgBox msg_box;
     ValueBox value_box;

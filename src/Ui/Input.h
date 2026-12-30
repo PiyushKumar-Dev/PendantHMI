@@ -21,6 +21,9 @@
 //     detents, counted only while the panel is UP with a valid Mode selector
 //     other than MPG, and only while PanelCtrl runs: after 'g'). Knob clicks
 //     never move the machine; they go to the newest knob handler only.
+//   - wheel: a screen that moves with the wheel claims it(ClaimWheel()) and
+//     takes motion clicks only from GetWheelMotion(), passed by PanelCtrl in
+//     its MPG mode(InputDrv::GetWheelMotion()).
 //  A `cancel` event(Keys) releases a button without an action: a handler
 //  shows the button released and acts only on IsRelease().
 //
@@ -34,6 +37,7 @@
 // *****************************************************************************
 #include <stdint.h>
 #include "Ui/Keys.h"
+#include "Logic/MpgJog.h"
 
 // *****************************************************************************
 // ***   IInput - receiver of button and knob events   *************************
@@ -89,7 +93,37 @@ class Input
     // ***   Public: Process - new panel state and knob count   ****************
     // *************************************************************************
     // knob_valid: knob_count comes from a running PanelCtrl.
-    void Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid);
+    // wheel_count, wheel_passed: PanelTask::GetWheel(). now_ms: for the speed.
+    void Process(const PanelLinkCore::Snapshot& s, int32_t knob_count, bool knob_valid,
+                 int32_t wheel_count, bool wheel_passed, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Public: ClaimWheel - a screen wants to move the machine with it   *
+    // *************************************************************************
+    // InputDrv::ClaimWheel(); the loop hands it to PanelTask::ClaimWheel().
+    inline void ClaimWheel(bool claim) {wheel_claim = claim;}
+
+    // *************************************************************************
+    // ***   Public: IsWheelClaimed   ******************************************
+    // *************************************************************************
+    inline bool IsWheelClaimed(void) const {return wheel_claim;}
+
+    // *************************************************************************
+    // ***   Public: IsWheelPassed - the claiming screen gets the clicks now   *
+    // *************************************************************************
+    inline bool IsWheelPassed(void) const {return wheel_passed;}
+
+    // *************************************************************************
+    // ***   Public: GetWheelMotion - clicks passed since last, 0 if not   *****
+    // *************************************************************************
+    // InputDrv::GetWheelMotion(): last is updated even when not passed, so
+    // clicks made then are never jogged later.
+    int32_t GetWheelMotion(int32_t& last) const;
+
+    // *************************************************************************
+    // ***   Public: GetSpeed - knob and wheel clicks per second   *************
+    // *************************************************************************
+    inline uint32_t GetSpeed(void) const {return speed.Get();}
 
     // *************************************************************************
     // ***   Public: IsHeld - a key is pressed   *******************************
@@ -116,6 +150,12 @@ class Input
     // Knob count as last seen
     int32_t knob_last = 0;
     bool knob_based = false;
+    // Wheel motion of PanelCtrl, the claim of a screen
+    int32_t wheel_count = 0;
+    bool wheel_passed = false;
+    bool wheel_claim = false;
+    // Clicks per second of the knob and the wheel together(InputDrv)
+    ClickSpeed speed;
     // "Face Left pressed" and the like
     char last_key[32] = "-";
 
